@@ -32,8 +32,6 @@
          Opt-in via Settings; the app degrades gracefully if denied. -->
     <uses-permission android:name="android.permission.READ_CONTACTS" />
 
-    <!-- Explicitly remove AD_ID permission to ensure privacy -->
-    <uses-permission android:name="com.google.android.gms.permission.AD_ID" tools:node="remove" />
 
     <!-- #994 step 4: list launchable apps for "Track Other Apps" (no QUERY_ALL_PACKAGES needed). -->
     <queries>

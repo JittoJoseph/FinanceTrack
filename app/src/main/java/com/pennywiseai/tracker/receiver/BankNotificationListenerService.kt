@@ -126,8 +126,7 @@ class BankNotificationListenerService : NotificationListenerService() {
                     // A UPI app's text has no reference, so the same words can be a new
                     // payment; the processor tells a re-post from one by time instead.
                     val fromUpiApp = parsed.bankName == com.pennywiseai.tracker.domain.usecase.ReconcilePaymentsUseCase.UPI_APP_BANK
-                    val hashMatch = !fromUpiApp && incoming.transactionHash
-                        ?.let { transactionRepository.getTransactionByHash(it) } != null
+                    val hashMatch = !fromUpiApp && transactionRepository.getTransactionByHash(incoming.transactionHash) != null
                     val eventTime = LocalDateTime.ofInstant(
                         Instant.ofEpochMilli(timestamp), ZoneId.systemDefault()
                     )

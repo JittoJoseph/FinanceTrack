@@ -181,7 +181,7 @@ class UsbBridge @Inject constructor(
 
     private suspend fun exec(sql: String, args: List<JsonElement>): JsonObject {
         database.useWriterConnection { conn ->
-            conn.usePrepared(sql) { stmt -> stmt.bind(args); while (stmt.step()) Unit }
+            conn.usePrepared(sql) { stmt -> stmt.bind(args); while (stmt.step()) { /* run every row */ } }
         }
         // Raw writes bypass the DAOs; tell Room so open screens refresh.
         database.invalidationTracker.refreshAsync()

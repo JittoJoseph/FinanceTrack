@@ -23,7 +23,7 @@ class KTCCreditCardParser : BaseThailandBankParser() {
         val creditLimit = extractAvailableLimit(smsBody)
 
         return parsed.copy(
-            type = parsed.type ?: TransactionType.CREDIT,
+            type = parsed.type,
             isFromCard = true,
             creditLimit = creditLimit
         )

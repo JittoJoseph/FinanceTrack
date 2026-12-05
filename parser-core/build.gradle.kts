@@ -13,10 +13,10 @@ kotlin {
         commonMain.dependencies {
             api("org.jetbrains.kotlinx:kotlinx-datetime:0.7.1")
         }
-        val jvmMain by getting {
+        jvmMain {
             kotlin.srcDir("src/main/kotlin")
         }
-        val jvmTest by getting {
+        jvmTest {
             kotlin.srcDir("src/test/kotlin")
             resources.srcDir("src/test/resources")
             dependencies {

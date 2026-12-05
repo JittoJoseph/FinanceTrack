@@ -23,8 +23,8 @@ android {
         applicationId = "dev.jitto.financetrack"
         minSdk = 26
         targetSdk = 36
-        versionCode = 111
-        versionName = "2.26.1"
+        versionCode = 112
+        versionName = "2.26.2"
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         
@@ -112,6 +112,8 @@ android {
         targetCompatibility = JavaVersion.VERSION_17
     }
     packaging {
+        // No NDK here to strip these few prebuilt .so files; package them as they come.
+        jniLibs.keepDebugSymbols += "**/*.so"
         resources {
             excludes += setOf(
                 "META-INF/LICENSE.md",
@@ -145,6 +147,10 @@ kotlin {
         // M3 Expressive (motionScheme, button shapes, LoadingIndicator, emphasized
         // type) is still @Experimental; the whole app is built on it.
         optIn.add("androidx.compose.material3.ExperimentalMaterial3ExpressiveApi")
+        // flatMapLatest, debounce and stream (de)serialisation: used throughout, all settled.
+        optIn.add("kotlinx.coroutines.ExperimentalCoroutinesApi")
+        optIn.add("kotlinx.coroutines.FlowPreview")
+        optIn.add("kotlinx.serialization.ExperimentalSerializationApi")
     }
 }
 
@@ -307,7 +313,7 @@ dependencies {
     testImplementation(kotlin("test"))
 }
 
-android.sourceSets["androidTest"].assets.srcDir("$projectDir/schemas")
+android.sourceSets["androidTest"].assets.directories.add("$projectDir/schemas")
 // androidx.test asks for concurrent-futures 1.2.0, but AGP holds test classpaths to
 // the app's runtime version (1.1.0, via Glance), so no androidTest resolves without
 // this. Test-only: the app stays on 1.1.0.

@@ -143,7 +143,7 @@ fun AddToGoalSheet(
                 supportingText = amountError?.let { { Text(it) } },
                 modifier = Modifier.fillMaxWidth(),
             )
-            if (askManual && goalCurrency != null) {
+            if (askManual) {
                 Text(
                     stringResource(R.string.goal_money_no_rate, currency, goalCurrency),
                     style = MaterialTheme.typography.bodyMedium,
@@ -244,7 +244,7 @@ fun TowardGoalsSection(linked: List<LinkedGoal>, onOpenGoal: (Long) -> Unit, onR
                     RowLabels(
                         title = goal.name,
                         subtitle = if (converted) {
-                            stringResource(R.string.goal_converted_from, CurrencyFormatter.formatCurrency(c.originalAmount!!.abs(), c.originalCurrency!!))
+                            stringResource(R.string.goal_converted_from, CurrencyFormatter.formatCurrency(c.originalAmount.abs(), c.originalCurrency))
                         } else null,
                     )
                     Text(
