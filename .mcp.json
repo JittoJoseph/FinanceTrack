@@ -1,0 +1,8 @@
+{
+  "mcpServers": {
+    "financetrack": {
+      "command": "node",
+      "args": ["tools/financetrack-mcp/server.mjs"]
+    }
+  }
+}

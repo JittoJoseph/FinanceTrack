@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <color name="ic_launcher_background">#15171C</color>
+    <color name="ft_mark_ring">#6EE7B7</color>
+    <color name="ft_mark_dot">#FFFFFF</color>
+</resources>

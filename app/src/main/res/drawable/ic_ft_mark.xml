@@ -1,0 +1,18 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- The FinanceTrack mark on its own rounded tile, for in-app use (onboarding, share card). -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp" android:height="108dp"
+    android:viewportWidth="108" android:viewportHeight="108">
+    <path
+        android:pathData="M28,0 h52 a28,28 0 0 1 28,28 v52 a28,28 0 0 1 -28,28 h-52 a28,28 0 0 1 -28,-28 v-52 a28,28 0 0 1 28,-28 z"
+        android:fillColor="@color/ic_launcher_background" />
+    <path
+        android:pathData="M77,54 A23,23 0 1 1 54,31"
+        android:strokeColor="@color/ft_mark_ring"
+        android:strokeWidth="10"
+        android:strokeLineCap="round"
+        android:fillColor="#00000000" />
+    <path
+        android:pathData="M70.26,37.74 m-6,0 a6,6 0 1 0 12,0 a6,6 0 1 0 -12,0"
+        android:fillColor="@color/ft_mark_dot" />
+</vector>

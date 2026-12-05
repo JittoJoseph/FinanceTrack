@@ -1,0 +1,193 @@
+package com.pennywiseai.tracker.receiver
+
+import android.service.notification.NotificationListenerService
+import android.service.notification.StatusBarNotification
+import android.util.Log
+import com.pennywiseai.tracker.data.preferences.TrackedNotificationAppsStore
+import com.pennywiseai.tracker.data.repository.BankNotificationRepository
+import com.pennywiseai.tracker.data.repository.TransactionRepository
+import com.pennywiseai.tracker.data.manager.ConscienceManager
+import com.pennywiseai.tracker.data.manager.SmsTransactionProcessor
+import com.pennywiseai.tracker.data.manager.TransactionDeduplication
+import com.pennywiseai.parser.core.bank.BankParserFactory
+import com.pennywiseai.tracker.worker.BankNotificationRetryWorker
+import com.pennywiseai.tracker.data.mapper.toEntity
+import dagger.hilt.EntryPoint
+import dagger.hilt.InstallIn
+import dagger.hilt.android.EntryPointAccessors
+import dagger.hilt.components.SingletonComponent
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.cancel
+import kotlinx.coroutines.launch
+import java.time.Instant
+import java.time.LocalDateTime
+import java.time.ZoneId
+
+/**
+ * Notification listener that ingests bank app notifications and routes them
+ * through the existing parser pipeline.
+ */
+class BankNotificationListenerService : NotificationListenerService() {
+
+    @EntryPoint
+    @InstallIn(SingletonComponent::class)
+    interface NotificationListenerEntryPoint {
+        fun smsTransactionProcessor(): SmsTransactionProcessor
+        fun bankNotificationRepository(): BankNotificationRepository
+        fun transactionRepository(): TransactionRepository
+        fun trackedNotificationAppsStore(): TrackedNotificationAppsStore
+        fun conscienceManager(): ConscienceManager
+    }
+
+    companion object {
+        private const val TAG = "BankNotificationListener"
+        /** A notification's own time older than this is not trusted as the event time. */
+        private const val MAX_EVENT_AGE_MS = 3L * 24 * 60 * 60 * 1000
+        private const val RECONNECT_LOOKBACK_MS = 24L * 60 * 60 * 1000
+    }
+
+    private val serviceScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+
+    override fun onNotificationPosted(sbn: StatusBarNotification) {
+        val packageName = sbn.packageName ?: return
+        // Our own alerts ("Spent … at …?") must never feed back in.
+        if (packageName == this.packageName) return
+
+        val entryPoint = EntryPointAccessors.fromApplication(
+            applicationContext,
+            NotificationListenerEntryPoint::class.java
+        )
+        val allowed = BankNotificationConfig.isAllowed(packageName)
+        if (!allowed && !entryPoint.trackedNotificationAppsStore().isTracked(packageName)) {
+            return
+        }
+
+        // Skip group summaries to avoid duplicate processing
+        if ((sbn.notification.flags and android.app.Notification.FLAG_GROUP_SUMMARY) != 0) {
+            return
+        }
+
+        val body = BankNotificationConfig.extractMessage(sbn.notification)
+        if (body.isBlank()) {
+            return
+        }
+
+        // #994 step 4: an app the user picked, with no parser of its own. Offer what
+        // the generic extractor reads as a suggestion; never book it directly.
+        if (!allowed) {
+            serviceScope.launch {
+                try {
+                    // The package is the sender: it keeps two apps with one name apart.
+                    SmsBroadcastReceiver.suggestFromLearnedSender(
+                        applicationContext, packageName, body, sbn.postTime, fromTrackedApp = true
+                    )
+                } catch (e: Exception) {
+                    Log.e(TAG, "Failed to suggest from tracked app notification", e)
+                }
+            }
+            return
+        }
+        val processor = entryPoint.smsTransactionProcessor()
+        val notificationRepository = entryPoint.bankNotificationRepository()
+        val transactionRepository = entryPoint.transactionRepository()
+        val senderAlias = BankNotificationConfig.senderAlias(packageName)
+        // The app's own time for the event (when the payment happened), not when it
+        // reached us: a notification read late — after an update, or from the shade on
+        // reconnect — keeps its real time. Implausible values fall back to postTime.
+        val timestamp = sbn.notification.`when`.takeIf { it in (sbn.postTime - MAX_EVENT_AGE_MS)..(sbn.postTime + 60_000) }
+            ?: sbn.postTime
+        val notificationKey = sbn.key
+
+        serviceScope.launch {
+            var notificationId: Long? = null
+            try {
+                notificationId = notificationRepository.logNotification(
+                    packageName = packageName,
+                    senderAlias = senderAlias,
+                    messageBody = body,
+                    postedAtMillis = timestamp
+                ).takeIf { it > 0 }
+            } catch (e: Exception) {
+                Log.e(TAG, "Failed to store bank notification", e)
+            }
+
+            try {
+                // Two-layer cross-channel dedup. Layer 1: exact transaction
+                // hash (the same value the SMS path stores) — identical bodies
+                // dedup here. Layer 2: same bank + merchant + amount within a
+                // ±2-minute window — catches the same charge whose sender code
+                // or body text differs between the SMS and the notification.
+                val parsed = BankParserFactory.getParsers(senderAlias)
+                    .firstNotNullOfOrNull { it.parse(body, senderAlias, timestamp) }
+                if (parsed != null) {
+                    val incoming = parsed.toEntity()
+                    // A UPI app's text has no reference, so the same words can be a new
+                    // payment; the processor tells a re-post from one by time instead.
+                    val fromUpiApp = parsed.bankName == com.pennywiseai.tracker.domain.usecase.ReconcilePaymentsUseCase.UPI_APP_BANK
+                    val hashMatch = !fromUpiApp && incoming.transactionHash
+                        ?.let { transactionRepository.getTransactionByHash(it) } != null
+                    val eventTime = LocalDateTime.ofInstant(
+                        Instant.ofEpochMilli(timestamp), ZoneId.systemDefault()
+                    )
+                    val nearby = transactionRepository.getTransactionByAmountAndDate(
+                        parsed.amount,
+                        eventTime.minusMinutes(2),
+                        eventTime.plusMinutes(2)
+                    )
+                    if (hashMatch || nearby.any { TransactionDeduplication.isSameCharge(it, incoming) }) {
+                        Log.d(TAG, "Notification matches existing transaction (dedup)")
+                        notificationId?.let { notificationRepository.markProcessed(it, null) }
+                        return@launch
+                    }
+                }
+
+                val result = processor.processAndSaveTransaction(
+                    sender = senderAlias,
+                    body = body,
+                    timestamp = timestamp,
+                    notificationKey = notificationKey
+                )
+                if (result.success || result.intentionallySkipped) {
+                    // An ignored account is settled, not failed — leaving it
+                    // unprocessed would have it re-parsed by every retry run
+                    // and never cleared (#826).
+                    notificationId?.let {
+                        notificationRepository.markProcessed(it, result.transactionId)
+                    }
+                }
+                if (!result.success) {
+                    Log.d(TAG, "Notification skipped: ${result.reason}")
+                } else if (result.transactionId != null) {
+                    entryPoint.conscienceManager().onLiveTransaction(result.transactionId, timestamp)
+                }
+            } catch (e: Exception) {
+                Log.e(TAG, "Failed to process bank notification", e)
+                BankNotificationRetryWorker.enqueue(applicationContext)
+            }
+        }
+    }
+
+    /**
+     * Android attaches the listener after an app update, a reboot, or once the system
+     * restarts a killed app; anything posted while it was detached would be lost.
+     * The notifications still in the shade are read now. Each is booked once: a
+     * payment's notification key makes the second read of it a duplicate.
+     */
+    override fun onListenerConnected() {
+        super.onListenerConnected()
+        // Only the last day's: older ones were read when they arrived (and were booked
+        // before notifications carried their key, so re-reading them could double up).
+        val since = System.currentTimeMillis() - RECONNECT_LOOKBACK_MS
+        runCatching { activeNotifications }.getOrNull()
+            ?.filter { it.postTime >= since }
+            ?.sortedBy { it.postTime }
+            ?.forEach { runCatching { onNotificationPosted(it) } }
+    }
+
+    override fun onDestroy() {
+        super.onDestroy()
+        serviceScope.cancel()
+    }
+}

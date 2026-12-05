@@ -1,0 +1,19 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  FinanceTrack mark: an open ring (three quarters of a circle) and a dot closing the gap —
+  a monthly cycle, tracked. Adaptive-icon foreground: 108dp canvas, everything inside the
+  66dp safe circle. Used as the monochrome icon and notification icon too.
+-->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp" android:height="108dp"
+    android:viewportWidth="108" android:viewportHeight="108">
+    <path
+        android:pathData="M77,54 A23,23 0 1 1 54,31"
+        android:strokeColor="@color/ft_mark_ring"
+        android:strokeWidth="10"
+        android:strokeLineCap="round"
+        android:fillColor="#00000000" />
+    <path
+        android:pathData="M70.26,37.74 m-6,0 a6,6 0 1 0 12,0 a6,6 0 1 0 -12,0"
+        android:fillColor="@color/ft_mark_dot" />
+</vector>
