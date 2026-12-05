@@ -1,4 +1,4 @@
-package com.pennywiseai.shared.domain.mapping
+package com.pennywiseai.tracker.domain.mapping
 
 object SharedCategoryMapping {
 

@@ -68,7 +68,6 @@ androidx-lifecycle-viewmodel-navigation3 = { module = "androidx.lifecycle:lifecy
 androidx-room-compiler = { module = "androidx.room3:room3-compiler", version.ref = "roomVersion" }
 androidx-room-runtime = { module = "androidx.room3:room3-runtime", version.ref = "roomVersion" }
 androidx-room-testing = { module = "androidx.room3:room3-testing", version.ref = "roomVersion" }
-androidx-sqlite-bundled = { module = "androidx.sqlite:sqlite-bundled", version = "2.7.1" }
 androidx-sqlite-framework = { module = "androidx.sqlite:sqlite-framework", version = "2.7.1" }
 androidx-work-runtime-ktx = { module = "androidx.work:work-runtime-ktx", version.ref = "workVersion" }
 androidx-work-testing = { module = "androidx.work:work-testing", version.ref = "workVersion" }
@@ -112,7 +111,6 @@ android-application = { id = "com.android.application", version.ref = "agp" }
 android-test = { id = "com.android.test", version.ref = "agp" }
 androidx-baselineprofile = { id = "androidx.baselineprofile", version.ref = "benchmark" }
 android-library = { id = "com.android.library", version.ref = "agp" }
-android-multiplatform-library = { id = "com.android.kotlin.multiplatform.library", version.ref = "agp" }
 kotlin-multiplatform = { id = "org.jetbrains.kotlin.multiplatform", version.ref = "kotlin" }
 kotlin-compose = { id = "org.jetbrains.kotlin.plugin.compose", version.ref = "kotlin" }
 kotlin-serialization = { id = "org.jetbrains.kotlin.plugin.serialization", version.ref = "kotlin" }

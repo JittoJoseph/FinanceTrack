@@ -23,8 +23,8 @@ android {
         applicationId = "dev.jitto.financetrack"
         minSdk = 26
         targetSdk = 36
-        versionCode = 110
-        versionName = "2.26.0"
+        versionCode = 111
+        versionName = "2.26.1"
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         
@@ -201,7 +201,6 @@ tasks.matching { it.name.contains("lint") || it.name.contains("Lint") }.configur
 dependencies {
     // Local modules
     implementation(project(":parser-core"))
-    implementation(project(":shared"))
     baselineProfile(project(":baselineprofile"))
 
     implementation(libs.androidx.profileinstaller)

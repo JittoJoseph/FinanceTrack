@@ -1,4 +1,4 @@
-package com.pennywiseai.shared.data.bootstrap
+package com.pennywiseai.tracker.data.bootstrap
 
 object DefaultCategoryData {
     data class CategorySeed(val name: String, val colorHex: String, val isIncome: Boolean)

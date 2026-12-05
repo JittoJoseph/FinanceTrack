@@ -1,6 +1,6 @@
 package com.pennywiseai.tracker.categorization
 
-import com.pennywiseai.shared.domain.mapping.SharedCategoryMapping
+import com.pennywiseai.tracker.domain.mapping.SharedCategoryMapping
 import org.junit.Assert.assertEquals
 import org.junit.Test
 

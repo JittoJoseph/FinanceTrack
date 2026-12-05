@@ -174,7 +174,7 @@ class PennyWiseApplication : Application(), Configuration.Provider {
         applicationScope.launch {
             categoryRepository.getAllCategories().collectLatest { categories ->
                 com.pennywiseai.tracker.data.mapper.BuiltinCategoryNames.update(categories)
-                val seedColors = com.pennywiseai.shared.data.bootstrap.DefaultCategoryData.ALL.associate { it.name to it.colorHex }
+                val seedColors = com.pennywiseai.tracker.data.bootstrap.DefaultCategoryData.ALL.associate { it.name to it.colorHex }
                 val styles = categories.associate {
                     val key = it.builtinKey
                     it.name to CategoryMapping.UserStyle(

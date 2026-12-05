@@ -1,9 +1,8 @@
 name: Release
 
-# Every merge to main builds a signed APK. When app/build.gradle.kts carries a
-# versionName that has no release yet, it is tagged v<versionName> and published as a
-# GitHub release with the APK attached — the release the app's updater looks for.
-# Merges that don't bump the version only build (a check that a release would work).
+# A merge to main whose versionName (app/build.gradle.kts) has no release yet builds a
+# signed APK and publishes it as release v<versionName>, which the app's updater
+# picks up. Merges that don't bump the version stop after the version check.
 on:
   push:
     branches: [ main ]
@@ -16,9 +15,6 @@ concurrency:
 permissions:
   contents: write
 
-env:
-  GRADLE_OPTS: -Dorg.gradle.daemon=false -Dorg.gradle.parallel=true -Dorg.gradle.caching=true
-
 jobs:
   release:
     name: Build and release
@@ -27,60 +23,57 @@ jobs:
 
     steps:
       - uses: actions/checkout@v7
-        with:
-          fetch-depth: 0
-
-      - uses: actions/setup-java@v6
-        with:
-          java-version: '21'
-          distribution: 'temurin'
-
-      - uses: android-actions/setup-android@v4
-        with:
-          packages: platform-tools
-
-      - uses: gradle/actions/setup-gradle@v5
 
       - name: Read the version
         id: version
+        env:
+          GH_TOKEN: ${{ github.token }}
         run: |
           name=$(sed -n 's/^ *versionName *= *"\(.*\)".*/\1/p' app/build.gradle.kts | head -1)
-          code=$(sed -n 's/^ *versionCode *= *\([0-9]*\).*/\1/p' app/build.gradle.kts | head -1)
           echo "name=$name" >> "$GITHUB_OUTPUT"
-          echo "code=$code" >> "$GITHUB_OUTPUT"
-          if git rev-parse "v$name" >/dev/null 2>&1; then
+          if gh release view "v$name" >/dev/null 2>&1; then
             echo "new=false" >> "$GITHUB_OUTPUT"
-            echo "v$name is already released; this run only builds."
+            echo "v$name is already released; nothing to build."
           else
             echo "new=true" >> "$GITHUB_OUTPUT"
           fi
 
-      - name: Signing key
+      - uses: actions/setup-java@v6
+        if: steps.version.outputs.new == 'true'
+        with:
+          java-version: '21'
+          distribution: 'temurin'
+
+      - uses: gradle/actions/setup-gradle@v5
+        if: steps.version.outputs.new == 'true'
+
+      - name: Build the signed APK
+        if: steps.version.outputs.new == 'true'
         env:
           KEYSTORE_BASE64: ${{ secrets.RELEASE_KEYSTORE_BASE64 }}
+          RELEASE_STORE_PASSWORD: ${{ secrets.RELEASE_STORE_PASSWORD }}
+          RELEASE_KEY_ALIAS: ${{ secrets.RELEASE_KEY_ALIAS }}
+          RELEASE_KEY_PASSWORD: ${{ secrets.RELEASE_KEY_PASSWORD }}
         run: |
           if [ -z "$KEYSTORE_BASE64" ]; then
             echo "::error::RELEASE_KEYSTORE_BASE64 is not set."
             exit 1
           fi
-          # Secrets set from a Windows shell can carry a BOM or CRLF; keep only base64 characters.
+          # Secrets set from a Windows shell can carry a BOM or CRLF: keep only what belongs.
           printf '%s' "$KEYSTORE_BASE64" | tr -cd 'A-Za-z0-9+/=' | base64 --decode > "$RUNNER_TEMP/release.jks"
-          echo "RELEASE_STORE_FILE=$RUNNER_TEMP/release.jks" >> "$GITHUB_ENV"
-
-      - name: Build the signed APK
-        env:
-          RELEASE_STORE_PASSWORD: ${{ secrets.RELEASE_STORE_PASSWORD }}
-          RELEASE_KEY_ALIAS: ${{ secrets.RELEASE_KEY_ALIAS }}
-          RELEASE_KEY_PASSWORD: ${{ secrets.RELEASE_KEY_PASSWORD }}
-        run: |
-          # Drop a BOM and any CR/LF a Windows shell may have added to the secrets.
           clean() { local v="${1#$'\xEF\xBB\xBF'}"; printf '%s' "$v" | tr -d '[:cntrl:]'; }
+          export RELEASE_STORE_FILE="$RUNNER_TEMP/release.jks"
           export RELEASE_STORE_PASSWORD="$(clean "$RELEASE_STORE_PASSWORD")"
           export RELEASE_KEY_ALIAS="$(clean "$RELEASE_KEY_ALIAS")"
           export RELEASE_KEY_PASSWORD="$(clean "$RELEASE_KEY_PASSWORD")"
-          ./gradlew :app:assembleRelease
+
+          # One Gradle process with the Kotlin compiler inside it, sized to the runner:
+          # a separate Kotlin daemon on top of Gradle's heap pushed the runner into swap.
+          ./gradlew :app:assembleRelease \
+            -Dorg.gradle.jvmargs="-Xmx5g -XX:+UseParallelGC" \
+            -Pkotlin.compiler.execution.strategy=in-process
+
           apk=app/build/outputs/apk/release/app-release.apk
-          test -f "$apk"
           # The updater only installs a signed APK; an unsigned one would fail on the phone.
           build_tools=$(ls -d "$ANDROID_HOME"/build-tools/* | sort -V | tail -1)
           "$build_tools/apksigner" verify "$apk"
@@ -96,10 +89,3 @@ jobs:
             --target "$GITHUB_SHA" \
             --title "FinanceTrack ${{ steps.version.outputs.name }}" \
             --generate-notes
-
-      - name: Keep the APK
-        uses: actions/upload-artifact@v7
-        with:
-          name: FinanceTrack-${{ steps.version.outputs.name }}
-          path: FinanceTrack-${{ steps.version.outputs.name }}.apk
-          retention-days: 14

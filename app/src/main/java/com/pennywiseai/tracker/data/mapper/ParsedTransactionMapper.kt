@@ -4,7 +4,7 @@ import com.pennywiseai.parser.core.ParsedTransaction
 import com.pennywiseai.tracker.core.Constants
 import com.pennywiseai.tracker.data.database.entity.TransactionEntity
 import com.pennywiseai.tracker.data.database.entity.TransactionType
-import com.pennywiseai.shared.domain.mapping.SharedCategoryMapping
+import com.pennywiseai.tracker.domain.mapping.SharedCategoryMapping
 import java.time.Instant
 import java.time.LocalDateTime
 import java.time.ZoneId

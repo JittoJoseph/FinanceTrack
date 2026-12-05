@@ -25,5 +25,4 @@ dependencyResolutionManagement {
 rootProject.name = "FinanceTrack"
 include(":app")
 include(":parser-core")
-include(":shared")
 include(":baselineprofile")
