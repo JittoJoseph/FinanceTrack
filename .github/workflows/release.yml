@@ -60,10 +60,11 @@ jobs:
           KEYSTORE_BASE64: ${{ secrets.RELEASE_KEYSTORE_BASE64 }}
         run: |
           if [ -z "$KEYSTORE_BASE64" ]; then
-            echo "::error::RELEASE_KEYSTORE_BASE64 is not set. See docs/releasing.md."
+            echo "::error::RELEASE_KEYSTORE_BASE64 is not set."
             exit 1
           fi
-          echo "$KEYSTORE_BASE64" | base64 --decode > "$RUNNER_TEMP/release.jks"
+          # Secrets set from a Windows shell can carry a BOM or CRLF; keep only base64 characters.
+          printf '%s' "$KEYSTORE_BASE64" | tr -cd 'A-Za-z0-9+/=' | base64 --decode > "$RUNNER_TEMP/release.jks"
           echo "RELEASE_STORE_FILE=$RUNNER_TEMP/release.jks" >> "$GITHUB_ENV"
 
       - name: Build the signed APK
@@ -72,6 +73,11 @@ jobs:
           RELEASE_KEY_ALIAS: ${{ secrets.RELEASE_KEY_ALIAS }}
           RELEASE_KEY_PASSWORD: ${{ secrets.RELEASE_KEY_PASSWORD }}
         run: |
+          # Drop a BOM and any CR/LF a Windows shell may have added to the secrets.
+          clean() { local v="${1#$'\xEF\xBB\xBF'}"; printf '%s' "$v" | tr -d '[:cntrl:]'; }
+          export RELEASE_STORE_PASSWORD="$(clean "$RELEASE_STORE_PASSWORD")"
+          export RELEASE_KEY_ALIAS="$(clean "$RELEASE_KEY_ALIAS")"
+          export RELEASE_KEY_PASSWORD="$(clean "$RELEASE_KEY_PASSWORD")"
           ./gradlew :app:assembleRelease
           apk=app/build/outputs/apk/release/app-release.apk
           test -f "$apk"
