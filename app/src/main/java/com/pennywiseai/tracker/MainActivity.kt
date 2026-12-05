@@ -84,9 +84,16 @@ class MainActivity : FragmentActivity() {
         private set
 
     @Inject lateinit var appLockRepository: AppLockRepository
+    @Inject lateinit var appUpdates: com.pennywiseai.tracker.data.update.AppUpdates
 
     override fun attachBaseContext(newBase: android.content.Context) {
         super.attachBaseContext(newBase.withLatinDigits())
+    }
+
+    override fun onStart() {
+        super.onStart()
+        // Every time the app comes to the front. "Nothing new" is a tiny cached 304.
+        lifecycleScope.launch { appUpdates.check(force = true) }
     }
 
     override fun onCreate(savedInstanceState: Bundle?) {

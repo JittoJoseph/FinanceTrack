@@ -122,7 +122,10 @@ class HomeViewModel @Inject constructor(
     val updateState: StateFlow<com.pennywiseai.tracker.data.update.UpdateState> = appUpdates.state
 
     /** Throttled to twice a day and ETag-cached, so calling it on every visit costs nothing. */
-    fun checkForUpdate() { viewModelScope.launch { appUpdates.check() } }
+    /** Checks now; [onResult] gets whether a newer version exists (it then shows on Home). */
+    fun checkForUpdate(onResult: (Boolean) -> Unit) {
+        viewModelScope.launch { onResult(appUpdates.check(force = true) != null) }
+    }
 
     fun startUpdate(release: com.pennywiseai.tracker.data.update.AppRelease) = appUpdates.download(release)
     

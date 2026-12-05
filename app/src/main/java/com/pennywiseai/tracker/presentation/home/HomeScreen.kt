@@ -34,6 +34,7 @@ import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.PictureAsPdf
+import androidx.compose.material.icons.filled.SystemUpdate
 import android.content.Intent
 import android.net.Uri
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
@@ -191,8 +192,6 @@ fun HomeScreen(
     val recurringSuggestions by viewModel.recurringSuggestions.collectAsStateWithLifecycle()
     val safeToSpend by viewModel.safeToSpend.collectAsStateWithLifecycle()
     val updateState by viewModel.updateState.collectAsStateWithLifecycle()
-    // Twice a day at most; a cached "nothing new" otherwise.
-    LaunchedEffect(Unit) { viewModel.checkForUpdate() }
     var showSafeToSpendSheet by rememberSaveable { mutableStateOf(false) }
     val activity = LocalActivity.current
 
@@ -1098,6 +1097,20 @@ fun HomeScreen(
                     onClick = {
                         showMenuSheet = false
                         showImportSheet = true
+                    }
+                )
+
+                // Check for updates (Middle): a newer version shows as the card on Home.
+                val upToDate = stringResource(R.string.update_up_to_date)
+                MenuListItem(
+                    headline = stringResource(R.string.update_check),
+                    icon = { Icon(Icons.Default.SystemUpdate, contentDescription = null) },
+                    position = ListItemPosition.Middle,
+                    onClick = {
+                        showMenuSheet = false
+                        viewModel.checkForUpdate { found ->
+                            if (!found) android.widget.Toast.makeText(context, upToDate, android.widget.Toast.LENGTH_SHORT).show()
+                        }
                     }
                 )
 
