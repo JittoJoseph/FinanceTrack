@@ -55,6 +55,7 @@ private val SOURCES = listOf(
     StatementSource("Google Pay", mark = "G Pay", markColor = Color(0xFF1A73E8), markBackground = Color.White),
     StatementSource("super.money", mark = "s.", markColor = Color.White, markBackground = Color(0xFF5B2EE5)),
     StatementSource("SBI", logo = R.drawable.ic_brand_sbi),
+    StatementSource("Axis Bank", logo = R.drawable.ic_brand_axis_bank),
     StatementSource("PhonePe", logo = R.drawable.ic_brand_phonepe),
     StatementSource("Paytm", logo = R.drawable.ic_brand_paytm),
     StatementSource("ICICI", logo = R.drawable.ic_brand_icici_bank),

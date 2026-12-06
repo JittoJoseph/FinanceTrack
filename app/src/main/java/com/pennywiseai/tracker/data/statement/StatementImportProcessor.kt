@@ -170,8 +170,8 @@ internal class StatementImportProcessor(
     private companion object {
         val REFERENCE_WINDOW: Duration = Duration.ofDays(3)
 
-        /** Sources whose rows carry a date but no time (stamped at noon): spreadsheets, ICICI and super.money PDFs. */
-        val DATE_ONLY_SENDERS = setOf(StatementTableParser.STATEMENT_SENDER, ICICI_PDF_SENDER, SUPERMONEY_PDF_SENDER, SBI_PDF_SENDER)
+        /** Sources whose rows carry a date but no time (stamped at noon): spreadsheets, bank PDFs (ICICI, SBI, Axis) and super.money. */
+        val DATE_ONLY_SENDERS = setOf(StatementTableParser.STATEMENT_SENDER, ICICI_PDF_SENDER, SUPERMONEY_PDF_SENDER, SBI_PDF_SENDER, AXIS_PDF_SENDER)
     }
 
     /**

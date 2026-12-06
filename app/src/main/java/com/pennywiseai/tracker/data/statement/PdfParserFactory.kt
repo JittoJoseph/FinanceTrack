@@ -9,6 +9,7 @@ object PdfParserFactory {
         SlicePdfParser(),
         IciciBankPdfParser(),
         SbiPdfParser(),
+        AxisBankPdfParser(),
         SuperMoneyPdfParser()
     )
 

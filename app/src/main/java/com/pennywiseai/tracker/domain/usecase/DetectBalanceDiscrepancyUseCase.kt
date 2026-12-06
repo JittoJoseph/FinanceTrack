@@ -1,5 +1,6 @@
 package com.pennywiseai.tracker.domain.usecase
 
+import com.pennywiseai.tracker.data.database.entity.AccountBalanceEntity
 import com.pennywiseai.tracker.data.database.entity.TransactionEntity
 import com.pennywiseai.tracker.data.database.entity.TransactionType
 import com.pennywiseai.tracker.data.repository.AccountBalanceRepository
@@ -30,7 +31,13 @@ class DetectBalanceDiscrepancyUseCase @Inject constructor(
         val own = history.firstOrNull { it.transactionId == tx.id }
         if (own?.isLiability == true) return null
         val at = own?.timestamp ?: tx.dateTime
-        val previous = history.firstOrNull { it.id != own?.id && it.timestamp < at } ?: return null
+        // Measure from the last balance the bank stated (or the user set), not one the
+        // app worked out from an SMS that gave none: a worked-out figure misses anything
+        // recorded later (a statement import, a UPI app alert), and every check measured
+        // from it would report that same gap again.
+        val previous = history
+            .filter { it.id != own?.id && it.timestamp < at }
+            .firstOrNull { isStated(it) } ?: return null
         if (previous.isLiability || previous.currency != tx.currency) return null
 
         // A transfer row only records the FROM bank, so an incoming leg can't be
@@ -56,5 +63,12 @@ class DetectBalanceDiscrepancyUseCase @Inject constructor(
             .distinct()
             .map { BalanceDiscrepancy.effectOn(it, last4) }
         return BalanceDiscrepancy.compute(previous.balance, effects, reported, tx.currency, since = previous.timestamp)
+    }
+
+    /** A balance the bank stated or the user set, as opposed to one derived from a transaction. */
+    private suspend fun isStated(snapshot: AccountBalanceEntity): Boolean {
+        val transactionId = snapshot.transactionId ?: return true
+        if (snapshot.sourceType != null && snapshot.sourceType != "TRANSACTION") return true
+        return transactionRepository.getTransactionById(transactionId)?.balanceAfter != null
     }
 }

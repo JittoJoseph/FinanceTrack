@@ -98,7 +98,7 @@ const BRIDGE_TOOLS = [
 		description: "Record money received from someone who owes the user a split share or loan: link an existing money-in transaction (transaction_id), or record an amount the bank never texted about.",
 		inputSchema: { type: "object", properties: { name: { type: "string", description: "Person, as named in the split" }, transaction_id: { type: "integer" }, amount: { type: "string" } }, required: ["name"] } },
 	{ name: "statement_preview", title: "Preview a statement import", annotations: readOnly,
-		description: "Read a statement PDF from this computer (Google Pay, PhonePe, Paytm, ICICI, slice) with the app's own parsers, and list every row with its index and whether the app already has it (from SMS or an earlier import). Writes nothing.",
+		description: "Read a statement PDF from this computer (Google Pay, PhonePe, Paytm, slice, super.money, ICICI, SBI, Axis Bank) with the app's own parsers, and list every row with its index and whether the app already has it (from SMS or an earlier import). Writes nothing.",
 		inputSchema: { type: "object", properties: { path: { type: "string", description: "Absolute path of the PDF on this computer" }, password: { type: "string" } }, required: ["path"] } },
 	{ name: "statement_text", title: "Statement text", annotations: readOnly,
 		description: "The text the app extracts from a statement PDF on this computer, and which parser (if any) claims it. For writing or fixing statement parsers.",
