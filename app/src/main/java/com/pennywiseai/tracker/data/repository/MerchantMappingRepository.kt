@@ -2,6 +2,7 @@ package com.pennywiseai.tracker.data.repository
 
 import com.pennywiseai.tracker.data.database.dao.MerchantMappingDao
 import com.pennywiseai.tracker.data.database.entity.MerchantMappingEntity
+import com.pennywiseai.tracker.utils.PlaceholderMerchant
 import kotlinx.coroutines.flow.Flow
 import java.time.LocalDateTime
 import javax.inject.Inject
@@ -12,11 +13,18 @@ class MerchantMappingRepository @Inject constructor(
     private val merchantMappingDao: MerchantMappingDao
 ) {
     
+    /**
+     * The category remembered for [merchantName]. Never for a [PlaceholderMerchant]
+     * ("Unknown", "UPI Payment"): one pick there must not file every other unknown.
+     */
     suspend fun getCategoryForMerchant(merchantName: String): String? {
+        if (PlaceholderMerchant.matches(merchantName)) return null
         return merchantMappingDao.getCategoryForMerchant(merchantName)
     }
-    
+
+    /** Remembers [category] for [merchantName]; does nothing for a [PlaceholderMerchant]. */
     suspend fun setMapping(merchantName: String, category: String, updatedAt: LocalDateTime = LocalDateTime.now()) {
+        if (PlaceholderMerchant.matches(merchantName)) return
         merchantMappingDao.insertOrUpdateMapping(
             MerchantMappingEntity(
                 merchantName = merchantName,
@@ -57,7 +65,8 @@ class MerchantMappingRepository @Inject constructor(
  * mapping the live SMS path applied, so a rescan reverted the category (#911).
  */
 internal fun List<MerchantMappingEntity>.toCategoryLookup(): Map<String, String> =
-    sortedWith(compareBy<MerchantMappingEntity> { it.updatedAt }.thenByDescending { it.merchantName })
+    filterNot { PlaceholderMerchant.matches(it.merchantName) }
+        .sortedWith(compareBy<MerchantMappingEntity> { it.updatedAt }.thenByDescending { it.merchantName })
         .associateTo(java.util.TreeMap(SQLITE_NOCASE)) { it.merchantName to it.category }
 
 /**

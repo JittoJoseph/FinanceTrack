@@ -2,6 +2,7 @@ package com.pennywiseai.tracker.data.repository
 
 import com.pennywiseai.tracker.data.database.dao.MerchantAliasDao
 import com.pennywiseai.tracker.data.database.entity.MerchantAliasEntity
+import com.pennywiseai.tracker.utils.PlaceholderMerchant
 import kotlinx.coroutines.flow.Flow
 import java.time.LocalDateTime
 import javax.inject.Inject
@@ -12,11 +13,16 @@ class MerchantAliasRepository @Inject constructor(
     private val merchantAliasDao: MerchantAliasDao
 ) {
 
+    // An alias renames every transaction from a merchant, so a [PlaceholderMerchant]
+    // ("Unknown", "UPI Payment") never has one: it would rename unrelated payments.
+
     suspend fun getAliasForMerchant(merchantName: String): String? {
+        if (PlaceholderMerchant.matches(merchantName)) return null
         return merchantAliasDao.getAliasForMerchant(merchantName)
     }
 
     suspend fun setAlias(merchantName: String, alias: String) {
+        if (PlaceholderMerchant.matches(merchantName)) return
         merchantAliasDao.insertOrUpdateAlias(
             MerchantAliasEntity(
                 merchantName = merchantName,
@@ -44,6 +50,8 @@ class MerchantAliasRepository @Inject constructor(
      * hitting the DB once per transaction.
      */
     suspend fun getAllAliasesAsMap(): Map<String, String> {
-        return merchantAliasDao.getAllAliasesList().associate { it.merchantName to it.alias }
+        return merchantAliasDao.getAllAliasesList()
+            .filterNot { PlaceholderMerchant.matches(it.merchantName) }
+            .associate { it.merchantName to it.alias }
     }
 }

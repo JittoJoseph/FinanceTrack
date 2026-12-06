@@ -11,6 +11,7 @@ import com.pennywiseai.tracker.data.preferences.UserPreferencesRepository
 import com.pennywiseai.tracker.data.statement.StatementTransactionEnricher
 import com.pennywiseai.tracker.data.manager.TransactionDeduplication
 import com.pennywiseai.tracker.domain.model.BudgetCycle
+import com.pennywiseai.tracker.utils.PlaceholderMerchant
 import com.pennywiseai.tracker.utils.forTotals
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.flatMapLatest
@@ -351,7 +352,7 @@ open class TransactionRepository @Inject constructor(
     
     /** See [TransactionDao.updateCategoryForMerchant]. */
     suspend fun updateCategoryForMerchant(merchantName: String, types: Collection<TransactionType>, excludeId: Long, newCategory: String): Int =
-        transactionDao.updateCategoryForMerchant(merchantName, types.map { it.name }, excludeId, newCategory)
+        if (PlaceholderMerchant.matches(merchantName)) 0 else transactionDao.updateCategoryForMerchant(merchantName, types.map { it.name }, excludeId, newCategory)
 
     suspend fun updateCategory(transactionId: Long, category: String) {
         transactionDao.updateCategoryById(transactionId, category, LocalDateTime.now())
@@ -367,7 +368,7 @@ open class TransactionRepository @Inject constructor(
 
     /** See [TransactionDao.getMovableMerchantRowIds]. */
     suspend fun getMovableMerchantRowIds(merchantName: String, category: String, types: Collection<TransactionType>): List<Long> =
-        transactionDao.getMovableMerchantRowIds(merchantName, category, types.map { it.name })
+        if (PlaceholderMerchant.matches(merchantName)) emptyList() else transactionDao.getMovableMerchantRowIds(merchantName, category, types.map { it.name })
 
     /** Moves the rows of [ids] still in [from] to [to], in chunks under SQLite's variable limit; returns the count. */
     suspend fun moveCategory(ids: List<Long>, from: String, to: String): Int =
@@ -375,7 +376,7 @@ open class TransactionRepository @Inject constructor(
     
     /** How many rows [updateCategoryForMerchant] would move. */
     suspend fun countRecategorizableForMerchant(merchantName: String, types: Collection<TransactionType>, excludeId: Long): Int =
-        transactionDao.countRecategorizableForMerchant(merchantName, types.map { it.name }, excludeId)
+        if (PlaceholderMerchant.matches(merchantName)) 0 else transactionDao.countRecategorizableForMerchant(merchantName, types.map { it.name }, excludeId)
 
     suspend fun countExplicitProfileMismatchForAccount(
         bankName: String,

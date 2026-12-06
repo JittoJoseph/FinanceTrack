@@ -526,7 +526,7 @@ class TransactionDetailViewModel @Inject constructor(
      * are left as the user set them.
      */
     private suspend fun upsertMerchantTagRule(merchantName: String, tags: List<String>) {
-        if (tags.isEmpty()) return
+        if (tags.isEmpty() || com.pennywiseai.tracker.utils.PlaceholderMerchant.matches(merchantName)) return
         val ruleId = "merchant-tags:" + merchantName.trim().lowercase()
         val existing = ruleRepository.getRuleById(ruleId)
         if (existing == null) {

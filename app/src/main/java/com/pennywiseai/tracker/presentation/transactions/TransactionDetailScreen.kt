@@ -1,6 +1,7 @@
 package com.pennywiseai.tracker.presentation.transactions
 
 import com.pennywiseai.tracker.utils.AppDates
+import com.pennywiseai.tracker.utils.PlaceholderMerchant
 
 import com.pennywiseai.tracker.R
 import com.pennywiseai.tracker.presentation.goals.AddToGoalSheet
@@ -1272,8 +1273,10 @@ private fun EditableTransactionHeader(
 
             // Display alias (#583): shown in place of the merchant everywhere,
             // for all transactions from it. The raw merchant above is unchanged.
+            // Not for a placeholder ("Unknown"): it would rename unrelated payments.
             val merchantAlias by viewModel.merchantAlias.collectAsStateWithLifecycle()
-            TextField(
+            val savedMerchant = viewModel.transaction.collectAsStateWithLifecycle().value?.merchantName
+            if (!PlaceholderMerchant.matches(savedMerchant ?: transaction.merchantName)) TextField(
                 value = merchantAlias,
                 onValueChange = { viewModel.updateMerchantAlias(it) },
                 label = { Text(stringResource(R.string.txn_detail_field_alias), fontWeight = FontWeight.SemiBold) },
@@ -1337,10 +1340,11 @@ private fun EditableTransactionHeader(
             onRemoveTag = { viewModel.removeTag(it) }
         )
         // #752: mirrors the category checkbox below — saved as a Smart Rule.
-        if (editTags.isNotEmpty()) {
+        val tagRuleMerchant = viewModel.transaction.collectAsStateWithLifecycle().value?.merchantName
+        if (editTags.isNotEmpty() && !PlaceholderMerchant.matches(tagRuleMerchant ?: transaction.merchantName)) {
             val applyTagsToAll by viewModel.applyTagsToAllFromMerchant.collectAsStateWithLifecycle()
             // The rule keys on the merchant as saved before this edit, so name that one.
-            val originalMerchant = viewModel.transaction.collectAsStateWithLifecycle().value?.merchantName
+            val originalMerchant = tagRuleMerchant
             Row(
                 modifier = Modifier.fillMaxWidth().toggleable(
                     value = applyTagsToAll,
@@ -1496,7 +1500,8 @@ private fun EditableExtractedInfoCard(
             // The mapping keys on the merchant as saved before this edit, so name that one.
             val originalMerchant = viewModel.transaction.collectAsStateWithLifecycle().value?.merchantName
             // The whole row toggles, so tapping the label ticks the box (#911).
-            Row(
+            // A placeholder ("Unknown", "UPI Payment") is many payees: nothing to apply to.
+            if (!PlaceholderMerchant.matches(originalMerchant ?: transaction.merchantName)) Row(
                 modifier = Modifier.fillMaxWidth().toggleable(
                     value = applyToAllFromMerchant,
                     role = Role.Checkbox,

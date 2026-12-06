@@ -6,6 +6,7 @@ import com.pennywiseai.tracker.data.database.entity.TransactionType
 import com.pennywiseai.tracker.data.mapper.BuiltinCategoryNames
 import com.pennywiseai.tracker.data.repository.MerchantMappingRepository
 import com.pennywiseai.tracker.data.repository.TransactionRepository
+import com.pennywiseai.tracker.utils.PlaceholderMerchant
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import java.time.LocalDateTime
@@ -112,22 +113,8 @@ class LearnCategoryUseCase @Inject constructor(
     }
 
     internal companion object {
-        /**
-         * Names parsers give when an SMS has no merchant: the channel, not a
-         * place ("UPI Payment", "ATM - MG Road", "NEFT Transfer"). parser-core
-         * has no shared constant for these, so they are matched by shape.
-         */
-        private val PLACEHOLDER_NAMES = setOf("unknown merchant", "transfer", "transaction alert")
-        private val ATM = Regex("""\batm\b""")
-        private val CHANNEL = Regex(
-            """(upi|neft|imps|rtgs|ibft|raast|tips|npsb|visa|pos|fund|bank|account|cash|wallet|mobile money|mobile banking)""" +
-                """( (transfer|credit|debit|transaction|payment|withdrawal|deposit|load))?|transfer via .*"""
-        )
-
-        fun isPlaceholderMerchant(name: String): Boolean {
-            val n = name.trim().lowercase()
-            return n.isEmpty() || n in PLACEHOLDER_NAMES || ATM.containsMatchIn(n) || CHANNEL.matches(n)
-        }
+        /** See [PlaceholderMerchant]. */
+        fun isPlaceholderMerchant(name: String): Boolean = PlaceholderMerchant.matches(name)
 
         /**
          * The rows a pick speaks for: money in, purchases (bank or card), or
