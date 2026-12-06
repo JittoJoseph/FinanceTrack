@@ -37,6 +37,9 @@ class PennyWiseApplication : Application(), Configuration.Provider {
     lateinit var workerFactory: HiltWorkerFactory
 
     @Inject
+    lateinit var placeholderMerchantCleanup: com.pennywiseai.tracker.data.manager.PlaceholderMerchantCleanup
+
+    @Inject
     lateinit var appLockRepository: AppLockRepository
 
     @Inject
@@ -107,6 +110,9 @@ class PennyWiseApplication : Application(), Configuration.Provider {
         com.pennywiseai.tracker.data.update.UpdateCheckWorker.schedule(this)
         lastLocales = resources.configuration.locales
         com.pennywiseai.tracker.utils.useLatinDigitsByDefault()
+
+        // One-time repair of categories an "Unknown" merchant spread before 2.26.4.
+        applicationScope.launch { runCatching { placeholderMerchantCleanup.runOnce() } }
 
         // Re-arm the daily folder backup on process start when the user has it enabled,
         // so scheduled work survives reboots / app updates that clear WorkManager state.
