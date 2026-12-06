@@ -321,7 +321,8 @@ fun MainScreen(
                         open(tab, Analytics)
                     },
                     onImportStatement = {
-                        openRoot(ImportStatement(pickPdf = true))
+                        // ImportStatement lives in the tab graph, not above the tabs.
+                        open(tab, ImportStatement(pickPdf = true))
                     },
                     onCategoryClick = { category ->
                         open(tab, Transactions(category = category, period = "THIS_MONTH"))
