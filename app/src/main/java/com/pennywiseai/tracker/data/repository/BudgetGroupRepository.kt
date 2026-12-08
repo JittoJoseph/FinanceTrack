@@ -949,15 +949,26 @@ class BudgetGroupRepository @Inject constructor(
             else acc + tx.amount
         }
 
+        val childToParent = parentOf()
         val (categoryAmounts, categoryLimitBoosts, typeAmounts) = aggregateBudgetCategorySpending(
-            parentOf = parentOf(),
+            parentOf = childToParent,
             transactions = displayTxs,
             convertSplit = { _, amount -> amount },
             convertIncome = { tx -> tx.amount }
         )
 
-        val totalAllExpenses = categoryAmounts.values.fold(BigDecimal.ZERO) { acc, amount -> acc + amount } +
-                typeAmounts.values.fold(BigDecimal.ZERO) { acc, amount -> acc + amount }
+        // A sub-category's spend is also credited to its parent, so only top-level
+        // categories are summed: each rupee counts once. A refund with no budget
+        // category comes off the whole total, as on Home's "Spent" figure.
+        val uncategorizedRefunds = displayTxs.fold(BigDecimal.ZERO) { acc, txWithSplits ->
+            val tx = txWithSplits.transaction
+            if (tx.transactionType == TransactionType.INCOME && tx.budgetImpactType == BudgetImpactType.DEDUCT_SPENT &&
+                tx.budgetCategory == null
+            ) acc + tx.amount else acc
+        }
+        val totalAllExpenses = (categoryAmounts.filterKeys { it !in childToParent }.values.fold(BigDecimal.ZERO) { acc, amount -> acc + amount } +
+                typeAmounts.values.fold(BigDecimal.ZERO) { acc, amount -> acc + amount } - uncategorizedRefunds)
+            .coerceAtLeast(BigDecimal.ZERO)
 
         // Per-budget window timing. For the *current* month, daysElapsed
         // runs from displayWindow.start to today; daysRemaining runs from
