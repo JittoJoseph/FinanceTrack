@@ -50,7 +50,7 @@ class BudgetTrackAllTotalTest {
         emptyList(),
     )
 
-    private fun spent(rows: List<TransactionWithSplits>): BigDecimal = runBlocking {
+    private fun spent(rows: List<TransactionWithSplits>, cardsAsExpense: Boolean = false): BigDecimal = runBlocking {
         val budget = BudgetEntity(
             id = 1,
             name = "Monthly Budget",
@@ -68,6 +68,7 @@ class BudgetTrackAllTotalTest {
         }
         val prefs = mockk<UserPreferencesRepository> {
             every { budgetCycleStartDay } returns flowOf(1)
+            every { countCreditCardAsExpense } returns flowOf(cardsAsExpense)
         }
         val categories = mockk<CategoryDao> {
             coEvery { getAllCategoriesList() } returns listOf(
@@ -97,5 +98,25 @@ class BudgetTrackAllTotalTest {
             )
         )
         assertEquals(0, BigDecimal("530").compareTo(total))
+    }
+
+    @Test
+    fun `card spend and investments count as Home counts them`() {
+        val rows = listOf(
+            tx("630", "Food & Dining"),
+            tx("400", "Shopping", type = TransactionType.CREDIT),
+            tx("1000", "Investments", type = TransactionType.INVESTMENT),
+        )
+        assertEquals(0, BigDecimal("630").compareTo(spent(rows)))
+        assertEquals(0, BigDecimal("1030").compareTo(spent(rows, cardsAsExpense = true)))
+    }
+
+    @Test
+    fun `the shared total leaves out excluded refunds too`() = runBlocking {
+        val rows = listOf(
+            tx("630", "Food & Dining"),
+            tx("100", "Others", type = TransactionType.INCOME, impact = BudgetImpactType.DEDUCT_SPENT, excluded = true),
+        )
+        assertEquals(0, BigDecimal("630").compareTo(trackAllSpent(rows, countCreditAsExpense = false)))
     }
 }

@@ -1,5 +1,6 @@
 package com.pennywiseai.tracker.presentation.home
 
+import com.pennywiseai.tracker.data.repository.withoutCoveredChildren
 import com.pennywiseai.tracker.data.preferences.HomeSection
 import com.pennywiseai.tracker.data.preferences.HomeSectionLayout
 import android.content.Context
@@ -27,6 +28,7 @@ import com.pennywiseai.tracker.domain.spending.SubscriptionCost
 import com.pennywiseai.tracker.presentation.common.buildProfileAccountKeys
 import com.pennywiseai.tracker.presentation.common.filterAccountsByProfile
 import com.pennywiseai.tracker.presentation.common.filterTransactionsByProfile
+import com.pennywiseai.tracker.data.repository.trackAllSpent
 import com.pennywiseai.tracker.data.repository.AccountBalanceRepository
 import com.pennywiseai.tracker.data.repository.ProfileRepository
 import com.pennywiseai.tracker.data.database.entity.LoanEntity
@@ -1800,26 +1802,36 @@ class HomeViewModel @Inject constructor(
             )
         }
 
-        // Route through the shared aggregator so Refund (DEDUCT_SPENT) and
-        // Extra budget (ADD_TO_LIMIT) take effect on the home carousel the same
-        // way they do on the Budgets screen and the widget.
-        val (categoryAmounts, categoryLimitBoosts) = aggregateBudgetCategorySpending(
-            transactions = analyticsTransactions,
-            convertSplit = { fromCurrency, amount ->
-                currencyConversionService.convertAmountOrNull(amount, fromCurrency, displayCurrency)
-            },
-            convertIncome = { tx ->
-                currencyConversionService.convertAmountOrNull(tx.amount, tx.currency, displayCurrency)
-            }
-        )
-
+        val parentOf = budgetGroupRepository.parentOf()
         val groupSpendingList = raw.budgetsWithCategories.map { group ->
             val isTrackingAll = group.categories.isEmpty()
             val window = raw.currentWindows[group.budget.id]
             val daysRemaining = daysRemainingFor(group.budget)
             val daysElapsed = daysElapsedFor(group.budget)
+            // Only this budget's own window: raw.allTransactions spans every
+            // budget's, and a weekly budget must not count last week's spend.
+            val windowRows = window?.let { w ->
+                analyticsTransactions.filter {
+                    val d = it.transaction.dateTime.toLocalDate()
+                    !d.isBefore(w.start) && !d.isAfter(minOf(w.end, raw.today))
+                }
+            } ?: analyticsTransactions
+            // Route through the shared aggregator so Refund (DEDUCT_SPENT) and
+            // Extra budget (ADD_TO_LIMIT) take effect on the home carousel the same
+            // way they do on the Budgets screen and the widget.
+            val (categoryAmounts, categoryLimitBoosts, typeAmounts) = aggregateBudgetCategorySpending(
+                parentOf = parentOf,
+                transactions = windowRows,
+                convertSplit = { fromCurrency, amount ->
+                    currencyConversionService.convertAmountOrNull(amount, fromCurrency, displayCurrency)
+                },
+                convertIncome = { tx ->
+                    currencyConversionService.convertAmountOrNull(tx.amount, tx.currency, displayCurrency)
+                }
+            )
             val catSpending = group.categories.map { cat ->
-                val actual = categoryAmounts[cat.categoryName] ?: BigDecimal.ZERO
+                val actual = (if (cat.matchType != null) typeAmounts[cat.matchType] else categoryAmounts[cat.categoryName])
+                    ?: BigDecimal.ZERO
                 val convertedBudget = currencyConversionService.convertAmountOrNull(cat.budgetAmount, baseCurrency, displayCurrency) ?: BigDecimal.ZERO
                 val effectiveBudget = convertedBudget +
                     (categoryLimitBoosts[cat.categoryName] ?: BigDecimal.ZERO)
@@ -1850,9 +1862,15 @@ class HomeViewModel @Inject constructor(
                 catSpending.fold(BigDecimal.ZERO) { acc, c -> acc + c.budgetAmount }
             }
             val totalActual = if (isTrackingAll) {
-                categoryAmounts.values.fold(BigDecimal.ZERO) { acc, v -> acc + v }
+                // Home's "Spent" over this budget's own window, so the ring and
+                // the hero card agree.
+                trackAllSpent(windowRows, userPreferencesRepository.countCreditCardAsExpense.first()) { tx ->
+                    currencyConversionService.convertAmountOrNull(tx.amount, tx.currency, displayCurrency)
+                }
             } else {
-                catSpending.fold(BigDecimal.ZERO) { acc, c -> acc + c.actualAmount }
+                // Parent rows already include their children (#374).
+                val covered = group.categories.withoutCoveredChildren(parentOf).map { it.categoryName }.toSet()
+                catSpending.filter { it.categoryName in covered }.fold(BigDecimal.ZERO) { acc, c -> acc + c.actualAmount }
             }
             val remaining = totalBudget - totalActual
             val pctUsed = if (totalBudget > BigDecimal.ZERO) {

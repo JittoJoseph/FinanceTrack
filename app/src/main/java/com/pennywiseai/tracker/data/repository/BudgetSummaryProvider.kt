@@ -18,6 +18,7 @@ import javax.inject.Singleton
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.map
 
@@ -38,8 +39,10 @@ class BudgetSummaryProvider @Inject constructor(
         combine(
             userPreferencesRepository.baseCurrency,
             userPreferencesRepository.unifiedCurrencyMode,
-            userPreferencesRepository.displayCurrency
-        ) { baseCurrency, unifiedMode, displayCurrency ->
+            userPreferencesRepository.displayCurrency,
+            // A budget that tracks all expenses counts card spend only with this on.
+            userPreferencesRepository.countCreditCardAsExpense
+        ) { baseCurrency, unifiedMode, displayCurrency, _ ->
             Triple(baseCurrency, unifiedMode, displayCurrency)
         }.flatMapLatest { (baseCurrency, unifiedMode, displayCurrency) ->
             if (unifiedMode) {
@@ -188,15 +191,14 @@ class BudgetSummaryProvider @Inject constructor(
         baseCurrency: String
     ): BigDecimal {
         if (group.categories.isEmpty()) {
-            return transactions.fold(BigDecimal.ZERO) { acc, txWithSplits ->
-                val tx = txWithSplits.transaction.forTotals() ?: return@fold acc
-                if (tx.transactionType != com.pennywiseai.tracker.data.database.entity.TransactionType.EXPENSE && tx.transactionType != com.pennywiseai.tracker.data.database.entity.TransactionType.INVESTMENT) return@fold acc
-                // Skip unconvertible amounts rather than counting them at face value (#670).
+            // Skip unconvertible amounts rather than counting them at face value (#670).
+            return trackAllSpent(transactions, userPreferencesRepository.countCreditCardAsExpense.first()) { tx ->
                 currencyConversionService.convertAmountOrNull(tx.amount, tx.currency, displayCurrency)
-                    ?.let { acc + it } ?: acc
             }
         }
+        val parentOf = budgetGroupRepository.parentOf()
         val (categoryAmounts, _, typeAmounts) = com.pennywiseai.tracker.data.repository.aggregateBudgetCategorySpending(
+            parentOf = parentOf,
             transactions = transactions,
             convertSplit = { fromCurrency, amount ->
                 currencyConversionService.convertAmountOrNull(amount, fromCurrency, displayCurrency)
@@ -205,7 +207,9 @@ class BudgetSummaryProvider @Inject constructor(
                 currencyConversionService.convertAmountOrNull(tx.amount, tx.currency, displayCurrency)
             }
         )
-        val catNames = group.categories.filter { it.matchType == null }.map { it.categoryName }.toSet()
+        // Parent rows already include their children (#374).
+        val catNames = group.categories.withoutCoveredChildren(parentOf)
+            .filter { it.matchType == null }.map { it.categoryName }.toSet()
         val matchTypes = group.categories.mapNotNull { it.matchType }.toSet()
         val catTotal = categoryAmounts.filterKeys { it in catNames }.values.fold(BigDecimal.ZERO) { acc, v -> acc + v }
         val typeTotal = typeAmounts.filterKeys { it in matchTypes }.values.fold(BigDecimal.ZERO) { acc, v -> acc + v }
@@ -298,6 +302,7 @@ class BudgetSummaryProvider @Inject constructor(
 
         val categorySpending = if (group.categories.isEmpty()) emptyList() else {
             val (categoryAmounts, categoryLimitBoosts, typeAmounts) = com.pennywiseai.tracker.data.repository.aggregateBudgetCategorySpending(
+                parentOf = budgetGroupRepository.parentOf(),
                 transactions = txsInDisplay,
                 convertSplit = { fromCurrency, amount ->
                     currencyConversionService.convertAmountOrNull(amount, fromCurrency, displayCurrency)
@@ -360,7 +365,8 @@ class BudgetSummaryProvider @Inject constructor(
             if (daysElapsed < 1) return emptyList<Double>() to emptyList()
             val effectiveDays = daysElapsed
             val dailyAmounts = DoubleArray(displayedWindow.days)
-            
+            val countCreditAsExpense = userPreferencesRepository.countCreditCardAsExpense.first()
+
             for (rawWithSplits in txsInDisplay) {
                 val txWithSplits = rawWithSplits.forTotals() ?: continue
                 val tx = txWithSplits.transaction
@@ -379,7 +385,10 @@ class BudgetSummaryProvider @Inject constructor(
                     dailyAmounts[dayIndex] += convertedAmount
                 } else if (tx.transactionType !in com.pennywiseai.tracker.data.repository.BudgetGroupRepository.BUDGET_TYPE_BUCKETS) {
                     if (categoryNames == null) {
-                        dailyAmounts[dayIndex] += convertedAmount
+                        // Tracking all: the same rows as [trackAllSpent].
+                        if (tx.transactionType == com.pennywiseai.tracker.data.database.entity.TransactionType.EXPENSE ||
+                            (countCreditAsExpense && tx.transactionType == com.pennywiseai.tracker.data.database.entity.TransactionType.CREDIT)
+                        ) dailyAmounts[dayIndex] += convertedAmount
                     } else {
                         for ((cat, amount) in txWithSplits.getAmountByCategory()) {
                             val catName = cat.ifEmpty { "Others" }
@@ -393,7 +402,8 @@ class BudgetSummaryProvider @Inject constructor(
             }
             
             // Subtract Refund (DEDUCT_SPENT) income on the day it occurred.
-            for (txWithSplits in txsInDisplay) {
+            for (rawWithSplits in txsInDisplay) {
+                val txWithSplits = rawWithSplits.forTotals() ?: continue
                 val tx = txWithSplits.transaction
                 if (tx.transactionType != com.pennywiseai.tracker.data.database.entity.TransactionType.INCOME) continue
                 if (tx.budgetImpactType != com.pennywiseai.tracker.data.database.entity.BudgetImpactType.DEDUCT_SPENT) continue

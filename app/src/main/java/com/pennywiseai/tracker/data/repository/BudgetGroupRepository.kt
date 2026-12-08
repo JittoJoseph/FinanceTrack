@@ -65,7 +65,8 @@ class BudgetGroupRepository @Inject constructor(
         )
     }
 
-    private suspend fun parentOf(): Map<String, String> = categoryDao.getAllCategoriesList().parentNameOf()
+    /** Child category name → parent name, for rolling a sub-category's spend into its parent. */
+    suspend fun parentOf(): Map<String, String> = categoryDao.getAllCategoriesList().parentNameOf()
     private suspend fun expandWithChildren(names: Set<String>): Set<String> =
         categoryDao.getAllCategoriesList().expandWithChildren(names)
 
@@ -74,10 +75,6 @@ class BudgetGroupRepository @Inject constructor(
      * children's spend, so a child listed alongside its parent is dropped here
      * (not from the per-row display) to avoid counting it twice.
      */
-    private fun List<BudgetCategoryEntity>.withoutCoveredChildren(parentOf: Map<String, String>): List<BudgetCategoryEntity> {
-        val names = map { it.categoryName }.toSet()
-        return filter { parentOf[it.categoryName] !in names }
-    }
 
     /**
      * Resolves the actual [start, end] window for the budget cycle that begins
@@ -423,8 +420,10 @@ class BudgetGroupRepository @Inject constructor(
 
         return combine(
             budgetDao.getActiveBudgetsWithCategories(),
-            userPreferencesRepository.budgetCycleStartDay
-        ) { groups, startDay ->
+            userPreferencesRepository.budgetCycleStartDay,
+            // A budget that tracks all expenses counts card spend only with this on.
+            userPreferencesRepository.countCreditCardAsExpense
+        ) { groups, startDay, _ ->
             Pair(groups, startDay)
         }.flatMapLatest { (groups, startDay) ->
             val perBudgetWindows = groups.map { g ->
@@ -712,15 +711,9 @@ class BudgetGroupRepository @Inject constructor(
      * [aggregateBudgetCategorySpending] handles per-category filtering and
      * Refund (DEDUCT_SPENT) deductions at a finer grain.
      */
-    private fun sumExpensesForWindow(
+    private suspend fun sumExpensesForWindow(
         transactions: List<com.pennywiseai.tracker.data.database.entity.TransactionWithSplits>
-    ): BigDecimal {
-        return transactions.fold(BigDecimal.ZERO) { acc, txWithSplits ->
-            val tx = txWithSplits.transaction.forTotals() ?: return@fold acc
-            if (tx.transactionType != TransactionType.EXPENSE && tx.transactionType != TransactionType.INVESTMENT) return@fold acc
-            acc + tx.amount
-        }
-    }
+    ): BigDecimal = trackAllSpent(transactions, userPreferencesRepository.countCreditCardAsExpense.first())
 
     /**
      * Sum the EXPENSE/INVESTMENT amounts in [transactions] that belong
@@ -949,26 +942,15 @@ class BudgetGroupRepository @Inject constructor(
             else acc + tx.amount
         }
 
-        val childToParent = parentOf()
         val (categoryAmounts, categoryLimitBoosts, typeAmounts) = aggregateBudgetCategorySpending(
-            parentOf = childToParent,
+            parentOf = parentOf(),
             transactions = displayTxs,
             convertSplit = { _, amount -> amount },
             convertIncome = { tx -> tx.amount }
         )
 
-        // A sub-category's spend is also credited to its parent, so only top-level
-        // categories are summed: each rupee counts once. A refund with no budget
-        // category comes off the whole total, as on Home's "Spent" figure.
-        val uncategorizedRefunds = displayTxs.fold(BigDecimal.ZERO) { acc, txWithSplits ->
-            val tx = txWithSplits.transaction
-            if (tx.transactionType == TransactionType.INCOME && tx.budgetImpactType == BudgetImpactType.DEDUCT_SPENT &&
-                tx.budgetCategory == null
-            ) acc + tx.amount else acc
-        }
-        val totalAllExpenses = (categoryAmounts.filterKeys { it !in childToParent }.values.fold(BigDecimal.ZERO) { acc, amount -> acc + amount } +
-                typeAmounts.values.fold(BigDecimal.ZERO) { acc, amount -> acc + amount } - uncategorizedRefunds)
-            .coerceAtLeast(BigDecimal.ZERO)
+        val countCreditAsExpense = userPreferencesRepository.countCreditCardAsExpense.first()
+        val totalAllExpenses = trackAllSpent(displayTxs, countCreditAsExpense)
 
         // Per-budget window timing. For the *current* month, daysElapsed
         // runs from displayWindow.start to today; daysRemaining runs from
@@ -997,7 +979,10 @@ class BudgetGroupRepository @Inject constructor(
                     dailyAmounts[dayIndex] += tx.amount.toDouble()
                 } else if (tx.transactionType !in BUDGET_TYPE_BUCKETS) {
                     if (categoryNames == null) {
-                        dailyAmounts[dayIndex] += tx.amount.toDouble()
+                        // Tracking all: the same rows as [trackAllSpent].
+                        if (tx.transactionType == TransactionType.EXPENSE ||
+                            (countCreditAsExpense && tx.transactionType == TransactionType.CREDIT)
+                        ) dailyAmounts[dayIndex] += tx.amount.toDouble()
                     } else {
                         txWithSplits.getAmountByCategory().forEach { (cat, amount) ->
                             val catName = cat.ifEmpty { "Others" }
@@ -1010,11 +995,13 @@ class BudgetGroupRepository @Inject constructor(
             }
             // Subtract Refund (DEDUCT_SPENT) income on the day it occurred.
             displayTxs.forEach { txWithSplits ->
-                val tx = txWithSplits.transaction
+                val tx = txWithSplits.transaction.forTotals() ?: return@forEach
                 if (tx.transactionType != TransactionType.INCOME) return@forEach
                 if (tx.budgetImpactType != BudgetImpactType.DEDUCT_SPENT) return@forEach
-                val category = tx.budgetCategory ?: return@forEach
-                if (categoryNames != null && category !in categoryNames) return@forEach
+                if (categoryNames != null) {
+                    val category = tx.budgetCategory ?: return@forEach
+                    if (category !in categoryNames) return@forEach
+                }
                 val dayIndex = (ChronoUnit.DAYS.between(displayWindow.start, tx.dateTime.toLocalDate()).toInt())
                     .coerceIn(0, displayWindow.days - 1)
                 dailyAmounts[dayIndex] -= tx.amount.toDouble()
@@ -1135,6 +1122,43 @@ class BudgetGroupRepository @Inject constructor(
         /** Transaction types that can back a budget "type bucket". */
         val BUDGET_TYPE_BUCKETS = setOf(TransactionType.INVESTMENT)
     }
+}
+
+/**
+ * A budget's category rows minus children whose parent is also listed: the
+ * parent's spend already includes theirs, so they'd count twice in a total.
+ */
+fun List<BudgetCategoryEntity>.withoutCoveredChildren(parentOf: Map<String, String>): List<BudgetCategoryEntity> {
+    val names = map { it.categoryName }.toSet()
+    return filter { parentOf[it.categoryName] !in names }
+}
+
+/**
+ * What a budget that tracks all expenses has spent: the same figure Home shows
+ * as "Spent", over the budget's rows. Expenses count, card spend counts when
+ * "count credit card spend as expense" is on, and refunds come off; excluded
+ * rows and loan parts are left out ([forTotals]). Each row counts once, so a
+ * sub-category isn't counted again inside its parent. [convert] puts an amount
+ * in the page's currency; null leaves the row out (no rate).
+ */
+suspend fun trackAllSpent(
+    transactions: List<TransactionWithSplits>,
+    countCreditAsExpense: Boolean,
+    convert: suspend (TransactionEntity) -> BigDecimal? = { it.amount },
+): BigDecimal {
+    var spent = BigDecimal.ZERO
+    var refunds = BigDecimal.ZERO
+    for (row in transactions) {
+        val tx = row.transaction.forTotals() ?: continue
+        when {
+            tx.transactionType == TransactionType.EXPENSE ||
+                (countCreditAsExpense && tx.transactionType == TransactionType.CREDIT) ->
+                spent += convert(tx) ?: continue
+            tx.transactionType == TransactionType.INCOME && tx.budgetImpactType == BudgetImpactType.DEDUCT_SPENT ->
+                refunds += convert(tx) ?: continue
+        }
+    }
+    return (spent - refunds).coerceAtLeast(BigDecimal.ZERO)
 }
 
 /**

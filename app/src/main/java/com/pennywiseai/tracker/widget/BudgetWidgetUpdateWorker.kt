@@ -10,12 +10,14 @@ import androidx.work.OneTimeWorkRequestBuilder
 import androidx.work.PeriodicWorkRequestBuilder
 import androidx.work.WorkManager
 import androidx.work.WorkerParameters
+import com.pennywiseai.tracker.data.repository.withoutCoveredChildren
 import com.pennywiseai.tracker.data.currency.CurrencyConversionService
 import com.pennywiseai.tracker.data.database.entity.BudgetGroupType
 import com.pennywiseai.tracker.data.database.entity.BudgetWithCategories
 import com.pennywiseai.tracker.data.database.entity.BudgetImpactType
 import com.pennywiseai.tracker.data.database.entity.TransactionType
 import com.pennywiseai.tracker.data.preferences.UserPreferencesRepository
+import com.pennywiseai.tracker.data.repository.trackAllSpent
 import com.pennywiseai.tracker.data.repository.BudgetCategorySpending
 import com.pennywiseai.tracker.data.repository.BudgetGroupRepository
 import com.pennywiseai.tracker.data.repository.aggregateBudgetCategorySpending
@@ -109,7 +111,9 @@ class BudgetWidgetUpdateWorker @AssistedInject constructor(
                     { fromCurrency, amount ->
                         currencyConversionService.convertAmountOrNull(amount, fromCurrency, displayCurrency)
                     }
+                val parentOf = budgetGroupRepository.parentOf()
                 val (categoryAmounts, categoryLimitBoosts, typeAmounts) = aggregateBudgetCategorySpending(
+                    parentOf = parentOf,
                     transactions = raw.allTransactions,
                     convertSplit = convertSplit,
                     convertIncome = { tx ->
@@ -162,9 +166,21 @@ class BudgetWidgetUpdateWorker @AssistedInject constructor(
                         catSpending.fold(BigDecimal.ZERO) { acc, c -> acc + c.budgetAmount }
                     }
                     val totalActual = if (isTrackingAll) {
-                        categoryAmounts.values.fold(BigDecimal.ZERO) { acc, v -> acc + v }
+                        // Home's "Spent" over this budget's own window.
+                        val window = raw.currentWindows[group.budget.id]
+                        val rows = window?.let { w ->
+                            raw.allTransactions.filter {
+                                val d = it.transaction.dateTime.toLocalDate()
+                                !d.isBefore(w.start) && !d.isAfter(minOf(w.end, raw.today))
+                            }
+                        } ?: raw.allTransactions
+                        trackAllSpent(rows, userPreferencesRepository.countCreditCardAsExpense.first()) { tx ->
+                            currencyConversionService.convertAmountOrNull(tx.amount, tx.currency, displayCurrency)
+                        }
                     } else {
-                        catSpending.fold(BigDecimal.ZERO) { acc, c -> acc + c.actualAmount }
+                        // Parent rows already include their children (#374).
+                        val covered = group.categories.withoutCoveredChildren(parentOf).map { it.categoryName }.toSet()
+                        catSpending.filter { it.categoryName in covered }.fold(BigDecimal.ZERO) { acc, c -> acc + c.actualAmount }
                     }
                     BudgetGroupSpending(
                         group,
