@@ -1,5 +1,6 @@
 package com.pennywiseai.tracker.widget
 
+import com.pennywiseai.tracker.utils.SpendNetting
 import com.pennywiseai.tracker.utils.AppDates
 
 import com.pennywiseai.tracker.R
@@ -15,7 +16,6 @@ import androidx.work.OneTimeWorkRequestBuilder
 import androidx.work.PeriodicWorkRequestBuilder
 import androidx.work.WorkManager
 import androidx.work.WorkerParameters
-import com.pennywiseai.tracker.data.database.entity.BudgetImpactType
 import com.pennywiseai.tracker.data.database.entity.TransactionType
 import com.pennywiseai.tracker.data.database.entity.nameForBuiltin
 import com.pennywiseai.tracker.data.repository.CategoryRepository
@@ -142,21 +142,11 @@ class RecentTransactionsWidgetUpdateWorker @AssistedInject constructor(
             // opted in (#705), investments never.
             val creditAsExpense = userPreferencesRepository.countCreditCardAsExpense.first()
             suspend fun spentIn(rows: List<com.pennywiseai.tracker.data.database.entity.TransactionEntity>): BigDecimal {
-                val grossSpent = rows
-                    .filter {
-                        it.transactionType == TransactionType.EXPENSE ||
-                            (creditAsExpense && it.transactionType == TransactionType.CREDIT)
-                    }
-                    .fold(BigDecimal.ZERO) { acc, tx -> inTarget(tx)?.let { acc + it } ?: acc }
-
-                // A "Refund" (INCOME + DEDUCT_SPENT) reverses a previous expense, so it
-                // shrinks the spend total (floored at zero) — matching the Home card and
-                // the Transactions page, which were already net of refunds.
-                val refundTotal = rows
-                    .filter { it.transactionType == TransactionType.INCOME && it.budgetImpactType == BudgetImpactType.DEDUCT_SPENT }
-                    .fold(BigDecimal.ZERO) { acc, tx -> inTarget(tx)?.let { acc + it } ?: acc }
-
-                return (grossSpent - refundTotal).coerceAtLeast(BigDecimal.ZERO)
+                // A refund comes off its own category only, as on the Home card.
+                return SpendNetting.netSpend(rows, isSpend = {
+                    it.transactionType == TransactionType.EXPENSE ||
+                        (creditAsExpense && it.transactionType == TransactionType.CREDIT)
+                }) { inTarget(it) }
             }
 
             // Lent loans forgiven in the window are spent, as on Home (#938).

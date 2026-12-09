@@ -9,9 +9,9 @@ import com.pennywiseai.tracker.domain.model.rule.TransactionRule
 import com.pennywiseai.tracker.data.database.entity.SubscriptionEntity
 import com.pennywiseai.tracker.data.database.entity.TransactionEntity
 import com.pennywiseai.tracker.data.database.entity.TransactionType
+import com.pennywiseai.tracker.utils.SpendNetting
 import com.pennywiseai.tracker.utils.Money
 import com.pennywiseai.tracker.utils.forTotals
-import com.pennywiseai.tracker.utils.sumByCurrency
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.add
@@ -173,12 +173,14 @@ object BridgeToolLogic {
     }
 
     /** Per-currency sums of [txns] less [refunds] in the same currency, floored at zero. */
+    /** Per currency, [txns] net of [refunds]: a refund comes off its own category only (as on Home). */
     private fun totals(txns: List<TransactionEntity>, refunds: List<TransactionEntity>): JsonArray {
-        val back = refunds.sumByCurrency({ it.currency }, { it.amount })
+        val counted = txns.toSet()
+        val byCurrency = (txns + refunds).groupBy { it.currency }
         return buildJsonArray {
-            txns.sumByCurrency({ it.currency }, { it.amount }).forEach { (currency, gross) ->
-                val net = gross.amount - (back[currency]?.amount ?: BigDecimal.ZERO)
-                add(money(net.coerceAtLeast(BigDecimal.ZERO), currency))
+            txns.map { it.currency }.distinct().forEach { currency ->
+                val net = SpendNetting.netSpend(byCurrency[currency].orEmpty(), isSpend = { it in counted })
+                add(money(net, currency))
             }
         }
     }

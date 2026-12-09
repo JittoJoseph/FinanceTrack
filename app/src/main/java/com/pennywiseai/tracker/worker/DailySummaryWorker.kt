@@ -12,9 +12,9 @@ import androidx.work.ExistingPeriodicWorkPolicy
 import androidx.work.PeriodicWorkRequestBuilder
 import androidx.work.WorkManager
 import androidx.work.WorkerParameters
+import com.pennywiseai.tracker.utils.SpendNetting
 import com.pennywiseai.tracker.MainActivity
 import com.pennywiseai.tracker.R
-import com.pennywiseai.tracker.data.database.entity.BudgetImpactType
 import com.pennywiseai.tracker.data.database.entity.TransactionEntity
 import com.pennywiseai.tracker.data.database.entity.TransactionType
 import com.pennywiseai.tracker.data.mapper.BuiltinCategoryNames
@@ -191,18 +191,13 @@ class DailySummaryWorker @AssistedInject constructor(
             settlementLoss: Map<String, BigDecimal>
         ): Map<String, Money>? {
             if (rows.isEmpty() && settlementLoss.isEmpty()) return null
-            val net = rows
-                .mapNotNull { tx ->
-                    when {
-                        tx.transactionType == TransactionType.EXPENSE ||
-                            (creditAsExpense && tx.transactionType == TransactionType.CREDIT) -> Money(tx.amount, tx.currency)
-                        tx.transactionType == TransactionType.INCOME &&
-                            tx.budgetImpactType == BudgetImpactType.DEDUCT_SPENT -> Money(tx.amount.negate(), tx.currency)
-                        else -> null
-                    }
-                }
-                .sumByCurrency({ it.currency }, { it.amount })
-                .values.map { if (it.amount.signum() < 0) Money.zero(it.currency) else it }
+            // Per currency; a refund comes off its own category only, as on Home.
+            val net = rows.groupBy { it.currency }.map { (currency, txs) ->
+                Money(SpendNetting.netSpend(txs, isSpend = {
+                    it.transactionType == TransactionType.EXPENSE ||
+                        (creditAsExpense && it.transactionType == TransactionType.CREDIT)
+                }), currency)
+            }
             return (net + settlementLoss.map { (currency, amount) -> Money(amount, currency) })
                 .sumByCurrency({ it.currency }, { it.amount })
         }

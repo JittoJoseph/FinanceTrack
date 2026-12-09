@@ -966,6 +966,22 @@ class BudgetGroupRepository @Inject constructor(
         ): Pair<List<Double>, List<Double>> {
             if (daysElapsed < 1) return emptyList<Double>() to emptyList()
             val effectiveDays = daysElapsed
+            val pace = if (groupBudget > BigDecimal.ZERO) {
+                val dailyPace = groupBudget.toDouble() / displayWindow.days
+                (1..effectiveDays).map { it * dailyPace }
+            } else emptyList()
+            if (categoryNames == null && matchTypes.isEmpty()) {
+                // Tracking all: the running [trackAllSpent], ending on the figure shown.
+                val days = (0 until effectiveDays).map { displayWindow.start.plusDays(it.toLong()) }
+                val curve = com.pennywiseai.tracker.utils.SpendNetting.cumulativeNetSpend(
+                    displayTxs.mapNotNull { it.transaction.forTotals() }, days,
+                    isSpend = {
+                        it.transactionType == TransactionType.EXPENSE ||
+                            (countCreditAsExpense && it.transactionType == TransactionType.CREDIT)
+                    }
+                )
+                return curve.map { it.toDouble() } to pace
+            }
             val dailyAmounts = DoubleArray(displayWindow.days)
             displayTxs.forEach { rawWithSplits ->
                 val txWithSplits = rawWithSplits.forTotals() ?: return@forEach
@@ -1012,10 +1028,6 @@ class BudgetGroupRepository @Inject constructor(
                 runningNet += dailyAmounts[i]
                 cumulative.add(runningNet.coerceAtLeast(0.0))
             }
-            val pace = if (groupBudget > BigDecimal.ZERO) {
-                val dailyPace = groupBudget.toDouble() / displayWindow.days
-                (1..effectiveDays).map { it * dailyPace }
-            } else emptyList()
             return cumulative to pace
         }
 
@@ -1136,7 +1148,8 @@ fun List<BudgetCategoryEntity>.withoutCoveredChildren(parentOf: Map<String, Stri
 /**
  * What a budget that tracks all expenses has spent: the same figure Home shows
  * as "Spent", over the budget's rows. Expenses count, card spend counts when
- * "count credit card spend as expense" is on, and refunds come off; excluded
+ * "count credit card spend as expense" is on, and a refund comes off its own
+ * category (never below zero, see SpendNetting); excluded
  * rows and loan parts are left out ([forTotals]). Each row counts once, so a
  * sub-category isn't counted again inside its parent. [convert] puts an amount
  * in the page's currency; null leaves the row out (no rate).
@@ -1146,19 +1159,12 @@ suspend fun trackAllSpent(
     countCreditAsExpense: Boolean,
     convert: suspend (TransactionEntity) -> BigDecimal? = { it.amount },
 ): BigDecimal {
-    var spent = BigDecimal.ZERO
-    var refunds = BigDecimal.ZERO
-    for (row in transactions) {
-        val tx = row.transaction.forTotals() ?: continue
-        when {
-            tx.transactionType == TransactionType.EXPENSE ||
-                (countCreditAsExpense && tx.transactionType == TransactionType.CREDIT) ->
-                spent += convert(tx) ?: continue
-            tx.transactionType == TransactionType.INCOME && tx.budgetImpactType == BudgetImpactType.DEDUCT_SPENT ->
-                refunds += convert(tx) ?: continue
-        }
-    }
-    return (spent - refunds).coerceAtLeast(BigDecimal.ZERO)
+    val rows = transactions.mapNotNull { it.transaction.forTotals() }
+    val converted = rows.associateWith { convert(it) }
+    return com.pennywiseai.tracker.utils.SpendNetting.netSpend(rows, isSpend = {
+        it.transactionType == TransactionType.EXPENSE ||
+            (countCreditAsExpense && it.transactionType == TransactionType.CREDIT)
+    }) { converted[it] }
 }
 
 /**

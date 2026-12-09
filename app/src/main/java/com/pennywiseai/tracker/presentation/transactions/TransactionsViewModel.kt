@@ -1,5 +1,6 @@
 package com.pennywiseai.tracker.presentation.transactions
 
+import com.pennywiseai.tracker.utils.SpendNetting
 import com.pennywiseai.tracker.ui.UiText
 import com.pennywiseai.tracker.R
 import androidx.annotation.StringRes
@@ -1612,13 +1613,6 @@ internal fun calculateCurrencyGroupedTotals(transactions: List<TransactionEntity
         // expense, so it shrinks "Expenses" (floored at zero) and does not
         // appear in "Income". "Extra budget" (ADD_TO_LIMIT) is real money in
         // and stays in income — same treatment as HomeViewModel.
-        val refundTotal = currencyTransactions
-            .filter {
-                it.transactionType == TransactionType.INCOME &&
-                    it.budgetImpactType == BudgetImpactType.DEDUCT_SPENT
-            }
-            .sumOf { it.amount }
-
         val income = currencyTransactions
             .filter {
                 it.transactionType == TransactionType.INCOME &&
@@ -1626,10 +1620,8 @@ internal fun calculateCurrencyGroupedTotals(transactions: List<TransactionEntity
             }
             .sumOf { it.amount }
 
-        val rawExpenses = currencyTransactions
-            .filter { it.transactionType == TransactionType.EXPENSE }
-            .sumOf { it.amount }
-        val expenses = (rawExpenses - refundTotal).coerceAtLeast(BigDecimal.ZERO)
+        // A refund comes off its own category only, as on the Home card.
+        val expenses = SpendNetting.netSpend(currencyTransactions, isSpend = { it.transactionType == TransactionType.EXPENSE })
 
         val credit = currencyTransactions
             .filter { it.transactionType == TransactionType.CREDIT }

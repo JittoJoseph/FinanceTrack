@@ -72,6 +72,16 @@ internal fun analyticsRowsFor(
 internal fun netOf(gross: BigDecimal, refund: BigDecimal?): BigDecimal =
     (gross - (refund ?: BigDecimal.ZERO)).coerceAtLeast(BigDecimal.ZERO)
 
+/**
+ * How much of [refundByCategory] the spend in [grossByCategory] absorbs: each refund
+ * comes off its own category and never below zero, so a refund booked against a
+ * category with no spend takes nothing off the total ([SpendNetting], as on Home).
+ */
+internal fun absorbedRefund(grossByCategory: Map<String, BigDecimal>, refundByCategory: Map<String, BigDecimal>): BigDecimal =
+    refundByCategory.entries.fold(BigDecimal.ZERO) { acc, (category, refund) ->
+        acc + refund.min(grossByCategory[category] ?: BigDecimal.ZERO).coerceAtLeast(BigDecimal.ZERO)
+    }
+
 /** Refund value to net off each spend surface, keyed like that surface's rows. */
 internal class RefundNetting(
     val total: BigDecimal = BigDecimal.ZERO,
@@ -509,13 +519,13 @@ class AnalyticsViewModel @Inject constructor(
                         currencyConversionService.convertAmountOrNull(tx.amount, tx.currency, displayCurrency)
                     } else tx.amount
                 }
+                // A refund comes off its own category only, never below zero, so the
+                // headline loses only what the categories lost (SpendNetting, as on Home).
+                val refundNettedTotal = absorbedRefund(categoryAmounts, refunds.byCategory)
                 refunds.byCategory.forEach { (category, refund) ->
                     categoryAmounts[category] = netOf(categoryAmounts[category] ?: BigDecimal.ZERO, refund)
                 }
-                if (filterState.typeFilter.netsRefunds) totalSpending = netOf(totalSpending, refunds.total)
-                // Total refund value netted off the headline total. Used to explain the
-                // gap when the per-category floor leaves the bars summing above the total (#704).
-                val refundNettedTotal = refunds.total
+                if (filterState.typeFilter.netsRefunds) totalSpending = netOf(totalSpending, refundNettedTotal)
 
                 val categoryBreakdown = categoryAmounts.map { (categoryName, categoryTotal) ->
                     CategoryData(
@@ -710,13 +720,21 @@ class AnalyticsViewModel @Inject constructor(
             else tx.amount
         }
         var total = BigDecimal.ZERO
+        val byCategory = mutableMapOf<String, BigDecimal>()
         for (tw in analyticsRowsFor(rows, filter)) {
             if (categoryFilter != null &&
                 tw.getAmountByCategory().keys.none { it.ifEmpty { "Others" } in categoryFilter }
             ) continue
             total += amountOf(tw.transaction) ?: continue // never-rated pair (#670)
+            for ((category, amount) in tw.getAmountByCategory()) {
+                val key = category.ifEmpty { "Others" }.let { parentOf[it] ?: it }
+                val converted = if (tw.transaction.amount.signum() == 0) BigDecimal.ZERO
+                    else (amountOf(tw.transaction) ?: continue) * amount / tw.transaction.amount
+                byCategory[key] = (byCategory[key] ?: BigDecimal.ZERO) + converted
+            }
         }
-        return netOf(total, refundNetting(rows, filter, categoryFilter, parentOf, amountOf).total)
+        val refunds = refundNetting(rows, filter, categoryFilter, parentOf, amountOf)
+        return netOf(total, absorbedRefund(byCategory, refunds.byCategory))
     }
 
     fun selectPeriod(period: TimePeriod) {

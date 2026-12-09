@@ -46,6 +46,7 @@ import com.pennywiseai.tracker.data.repository.CategoryRepository
 import com.pennywiseai.tracker.data.database.entity.nameForBuiltin
 import com.pennywiseai.tracker.data.repository.TransactionGroupRepository
 import com.pennywiseai.tracker.data.repository.TransactionRepository
+import com.pennywiseai.tracker.utils.SpendNetting
 import com.pennywiseai.tracker.utils.Money
 import com.pennywiseai.tracker.utils.countingTransferPairsOnce
 import com.pennywiseai.tracker.utils.forTotals
@@ -524,26 +525,18 @@ class HomeViewModel @Inject constructor(
             // expense, so it should shrink "Spent this month" and not appear as
             // new income. "Extra budget" (ADD_TO_LIMIT) is real money in — leave
             // it in the income total.
-            val refundTotal = txs
-                .filter {
-                    it.transactionType == TransactionType.INCOME &&
-                        it.budgetImpactType == BudgetImpactType.DEDUCT_SPENT
-                }
-                .fold(BigDecimal.ZERO) { acc, tx -> acc + tx.amount }
             val income = txs
                 .filter {
                     it.transactionType == TransactionType.INCOME &&
                         it.budgetImpactType != BudgetImpactType.DEDUCT_SPENT
                 }
                 .fold(BigDecimal.ZERO) { acc, tx -> acc + tx.amount }
-            val rawExpenses = txs
-                .filter {
-                    it.transactionType == TransactionType.EXPENSE ||
-                        // Fold credit-card spend into expenses when the user opted in (#705).
-                        (countCreditAsExpense && it.transactionType == TransactionType.CREDIT)
-                }
-                .fold(BigDecimal.ZERO) { acc, tx -> acc + tx.amount }
-            val expenses = (rawExpenses - refundTotal).coerceAtLeast(BigDecimal.ZERO)
+            // Card spend counts only when the user opted in (#705). A refund comes off
+            // its own category only ([SpendNetting]).
+            val expenses = SpendNetting.netSpend(txs, isSpend = {
+                it.transactionType == TransactionType.EXPENSE ||
+                    (countCreditAsExpense && it.transactionType == TransactionType.CREDIT)
+            })
             TransactionRepository.MonthlyBreakdown(
                 total = income - expenses,
                 income = income,
@@ -553,45 +546,8 @@ class HomeViewModel @Inject constructor(
     }
 
     /**
-     * Net daily expense map for the sparkline: EXPENSE adds, Refund (INCOME +
-     * DEDUCT_SPENT) subtracts. Loan-linked transactions are excluded. Amounts are
-     * converted into [selectedCurrency] when [isUnified] is true and the txn's
-     * native currency differs; otherwise only txns already in [selectedCurrency]
-     * are considered. The caller is responsible for clamping the cumulative at
-     * zero so refunds don't make the running total go negative.
-     */
-    private suspend fun buildDailyNetExpense(
-        transactions: List<TransactionEntity>,
-        isUnified: Boolean,
-        selectedCurrency: String
-    ): Map<LocalDate, BigDecimal> {
-        val daily = mutableMapOf<LocalDate, BigDecimal>()
-        for (raw in transactions) {
-            val tx = raw.forTotals() ?: continue  // keep the trend line consistent with the income/spend figures (#451)
-            if (!isUnified && tx.currency != selectedCurrency) continue
-
-            val sign = when {
-                tx.transactionType == TransactionType.EXPENSE -> BigDecimal.ONE
-                tx.transactionType == TransactionType.INCOME &&
-                    tx.budgetImpactType == BudgetImpactType.DEDUCT_SPENT -> BigDecimal.ONE.negate()
-                else -> continue
-            }
-
-            val amount = if (isUnified && tx.currency != selectedCurrency) {
-                currencyConversionService.convertAmountOrNull(tx.amount, tx.currency, selectedCurrency)
-                    ?: continue // never-rated pair — skip, don't face-value (#670)
-            } else {
-                tx.amount
-            }
-            val day = tx.dateTime.toLocalDate()
-            daily[day] = (daily[day] ?: BigDecimal.ZERO) + amount.multiply(sign)
-        }
-        return daily
-    }
-
-    /**
      * This cycle's spending by category, largest first: the same rows and signs as
-     * [buildDailyNetExpense] (so the parts add up to "Spent this month"), a refund
+     * "Spent this month" (so the parts add up to it), a refund
      * coming off the category it was booked against.
      */
     private suspend fun buildCategorySpend(
@@ -932,40 +888,34 @@ class HomeViewModel @Inject constructor(
                         d >= lastMonthStart && d < firstOfMonth
                     }
 
-                    // Net daily expense (EXPENSE adds, Refund subtracts) for both
-                    // months, then cumulative below clamps at zero so refunds pull the
-                    // sparkline endpoint in lockstep with the displayed "Spent" stat.
-                    val dailySums = buildDailyNetExpense(currentMonthTxs, isUnified, selectedCurrency)
-                    val lastMonthDailySums = buildDailyNetExpense(lastMonthTxs, isUnified, selectedCurrency)
-
-                    // Carry the running total forward unclamped (so a refund dated
-                    // before the first expense still counts) and only clamp the value
-                    // we display, so the chart endpoint matches the month-level floor
-                    // applied to "Spent this cycle" in computeBreakdownByCurrency.
-                    val cumulativeList = mutableListOf<BigDecimal>()
-                    var runningNet = BigDecimal.ZERO
-                    var day = firstOfMonth
-                    while (!day.isAfter(now)) {
-                        runningNet += (dailySums[day] ?: BigDecimal.ZERO)
-                        cumulativeList.add(runningNet.coerceAtLeast(BigDecimal.ZERO))
-                        day = day.plusDays(1)
+                    // The running "Spent" figure, counted as computeBreakdownByCurrency
+                    // counts it, so the chart ends on the number shown above it.
+                    val countCreditAsExpense = userPreferencesRepository.countCreditCardAsExpense.first()
+                    val isSpend: (TransactionEntity) -> Boolean = {
+                        it.transactionType == TransactionType.EXPENSE ||
+                            (countCreditAsExpense && it.transactionType == TransactionType.CREDIT)
                     }
+                    suspend fun spendCurve(rows: List<TransactionEntity>, days: List<LocalDate>): List<BigDecimal> {
+                        val counted = rows.forTotals().filter { isUnified || it.currency == selectedCurrency }
+                        val converted = counted.associateWith { tx ->
+                            if (isUnified && tx.currency != selectedCurrency) {
+                                // never-rated pair: skip, don't face-value (#670)
+                                currencyConversionService.convertAmountOrNull(tx.amount, tx.currency, selectedCurrency)
+                            } else tx.amount
+                        }
+                        return SpendNetting.cumulativeNetSpend(counted, days, isSpend) { converted[it] }
+                    }
+                    val currentDays = generateSequence(firstOfMonth) { it.plusDays(1) }.takeWhile { !it.isAfter(now) }.toList()
+                    val cumulativeList = spendCurve(currentMonthTxs, currentDays).toMutableList()
 
                     // Match the "same period" comparison the legacy code used: walk the
                     // previous cycle for as many days as today's day-of-cycle, so an
                     // Oct-5 vs Sep-25..Oct-4 chart isn't accidentally drawn over the
                     // full previous cycle.
                     val daysToInclude = ChronoUnit.DAYS.between(firstOfMonth, now).toInt() + 1
-                    val lastMonthCumulative = mutableListOf<BigDecimal>()
-                    var lastRunningNet = BigDecimal.ZERO
-                    var lastDay = lastMonthStart
-                    var dayCount = 0
-                    while (dayCount < daysToInclude && lastDay < firstOfMonth) {
-                        lastRunningNet += (lastMonthDailySums[lastDay] ?: BigDecimal.ZERO)
-                        lastMonthCumulative.add(lastRunningNet.coerceAtLeast(BigDecimal.ZERO))
-                        lastDay = lastDay.plusDays(1)
-                        dayCount++
-                    }
+                    val lastDays = generateSequence(lastMonthStart) { it.plusDays(1) }
+                        .takeWhile { it < firstOfMonth }.take(daysToInclude).toList()
+                    val lastMonthCumulative = spendCurve(lastMonthTxs, lastDays).toMutableList()
 
                     _uiState.value = _uiState.value.copy(
                         spendingHistory = cumulativeList,

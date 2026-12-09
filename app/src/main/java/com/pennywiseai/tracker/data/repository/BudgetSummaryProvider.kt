@@ -366,6 +366,23 @@ class BudgetSummaryProvider @Inject constructor(
             val effectiveDays = daysElapsed
             val dailyAmounts = DoubleArray(displayedWindow.days)
             val countCreditAsExpense = userPreferencesRepository.countCreditCardAsExpense.first()
+            if (categoryNames == null && matchTypes.isEmpty()) {
+                // Tracking all: the running [trackAllSpent], ending on the figure shown.
+                val rows = txsInDisplay.mapNotNull { it.transaction.forTotals() }
+                val converted = rows.associateWith { tx ->
+                    currencyConversionService.convertAmountOrNull(tx.amount, tx.currency, displayCurrency)
+                }
+                val days = (0 until effectiveDays).map { displayedWindow.start.plusDays(it.toLong()) }
+                val curve = com.pennywiseai.tracker.utils.SpendNetting.cumulativeNetSpend(rows, days, isSpend = {
+                    it.transactionType == com.pennywiseai.tracker.data.database.entity.TransactionType.EXPENSE ||
+                        (countCreditAsExpense && it.transactionType == com.pennywiseai.tracker.data.database.entity.TransactionType.CREDIT)
+                }) { converted[it] }
+                val pace = if (groupBudget > BigDecimal.ZERO && displayedWindow.days > 0) {
+                    val dailyPace = groupBudget.toDouble() / displayedWindow.days
+                    (1..effectiveDays).map { it * dailyPace }
+                } else emptyList()
+                return curve.map { it.toDouble() } to pace
+            }
 
             for (rawWithSplits in txsInDisplay) {
                 val txWithSplits = rawWithSplits.forTotals() ?: continue

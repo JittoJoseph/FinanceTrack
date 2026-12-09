@@ -94,7 +94,7 @@ class BudgetTrackAllTotalTest {
             listOf(
                 tx("630", "Food & Dining"),
                 tx("500", "Food & Dining", excluded = true),
-                tx("100", "Others", type = TransactionType.INCOME, impact = BudgetImpactType.DEDUCT_SPENT),
+                tx("100", "Food & Dining", type = TransactionType.INCOME, impact = BudgetImpactType.DEDUCT_SPENT),
             )
         )
         assertEquals(0, BigDecimal("530").compareTo(total))
