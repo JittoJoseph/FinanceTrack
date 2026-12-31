@@ -15,6 +15,13 @@ import com.pennywiseai.tracker.data.rules.RuleSharingCodec
 import com.pennywiseai.tracker.domain.repository.RuleRepository
 import com.pennywiseai.tracker.domain.usecase.ApplyRulesToPastTransactionsUseCase
 import com.pennywiseai.tracker.domain.usecase.LearnCategoryUseCase
+import com.pennywiseai.tracker.data.database.entity.AccountBalanceEntity
+import com.pennywiseai.tracker.data.database.entity.BudgetImpactType
+import com.pennywiseai.tracker.data.repository.mappingFits
+import com.pennywiseai.tracker.domain.loan.LoanMath
+import com.pennywiseai.tracker.domain.usecase.AddTransactionUseCase
+import com.pennywiseai.tracker.domain.usecase.DeleteTransactionUseCase
+import com.pennywiseai.tracker.domain.usecase.EditTransactionUseCase
 import kotlinx.serialization.json.JsonArray
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.sync.Mutex
@@ -29,7 +36,9 @@ import kotlinx.serialization.json.jsonPrimitive
 import kotlinx.serialization.json.put
 import kotlinx.serialization.json.putJsonArray
 import kotlinx.serialization.json.add
+import java.math.BigDecimal
 import java.time.LocalDate
+import java.time.LocalDateTime
 import java.time.format.DateTimeParseException
 import javax.inject.Inject
 import javax.inject.Singleton
@@ -48,6 +57,11 @@ class BridgeTools @Inject constructor(
     private val rules: RuleRepository,
     private val applyRulesToPast: ApplyRulesToPastTransactionsUseCase,
     private val database: PennyWiseDatabase,
+    private val addTransaction: AddTransactionUseCase,
+    private val saveEdit: EditTransactionUseCase,
+    private val removeTransaction: DeleteTransactionUseCase,
+    private val preferences: com.pennywiseai.tracker.data.preferences.UserPreferencesRepository,
+    @dagger.hilt.android.qualifiers.ApplicationContext private val context: android.content.Context,
 ) {
     private val ruleLock = Mutex()
 
@@ -83,6 +97,9 @@ class BridgeTools @Inject constructor(
                     isIncome = args["is_income"]?.jsonPrimitive?.booleanOrNull ?: false,
                 )
                 "create_rule" -> createRule(args)
+                "add_transaction" -> add(args).also { transactionsChanged() }
+                "edit_transaction" -> edit(args).also { transactionsChanged() }
+                "delete_transaction" -> delete(args).also { transactionsChanged() }
                 else -> return error("Unknown tool $name.")
             }
             text(body.toString(), isError = false)
@@ -185,6 +202,145 @@ class BridgeTools @Inject constructor(
         }
     }
 
+    private fun transactionsChanged() {
+        com.pennywiseai.tracker.widget.WidgetRefresher.refreshTransactionWidgets(context)
+        com.pennywiseai.tracker.worker.MoneyAlertWorker.enqueue(context)
+    }
+
+    private suspend fun add(args: JsonObject): JsonObject {
+        val amount = args.amount() ?: throw Refused("Give amount.")
+        val type = args.type() ?: TransactionType.EXPENSE
+        val date = args.string("date")?.let { BridgeToolLogic.dateTime(it) ?: throw Refused(BAD_DATE) } ?: LocalDateTime.now()
+        val account = args.string("account")?.let { findAccount(it) }
+        val currency = (args.string("currency") ?: account?.currency ?: preferences.baseCurrency.first()).trim().uppercase()
+        if (!Regex("[A-Z]{3}").matches(currency)) throw Refused("currency is a three-letter code like INR.")
+        val tags = (args["tags"] as? JsonArray).orEmpty().mapNotNull { (it as? JsonPrimitive)?.contentOrNull?.trim()?.takeIf(String::isNotEmpty) }
+
+        if (type == TransactionType.TRANSFER) {
+            val to = args.string("to_account")?.let { findAccount(it) }
+            if (account == null || to == null) throw Refused("A TRANSFER needs account and to_account.")
+            if (account.bankName == to.bankName && account.accountLast4 == to.accountLast4) throw Refused("Those are the same account.")
+            if (account.currency != to.currency || currency != account.currency) throw Refused("Both accounts and the transfer must be in one currency.")
+            addTransaction.executeTransfer(
+                amount = amount, date = date, notes = args.string("notes"), tags = tags, currency = currency,
+                fromBankName = account.bankName, fromLast4 = account.accountLast4,
+                toBankName = to.bankName, toLast4 = to.accountLast4,
+            )
+            return buildJsonObject {
+                put("added", true); put("type", type.name); put("date", date.toString())
+                put("amount", amount.toPlainString()); put("currency", currency)
+            }
+        }
+
+        val merchant = args.string("merchant")?.trim() ?: throw Refused("Give merchant.")
+        val category = args.string("category")?.let { categoryFor(it, type).name }
+            ?: mappings.getCategoryForMerchant(merchant)?.takeIf { mappingFits(findCategory(it)?.isIncome, type) }
+            ?: BuiltinCategoryNames.current("Others")
+        val id = addTransaction.execute(
+            amount = amount, merchant = merchant, category = category, type = type, date = date,
+            notes = args.string("notes"), tags = tags,
+            bankName = account?.bankName, accountLast4 = account?.accountLast4, currency = currency,
+        )
+        if (id == -1L) throw Refused("The same amount, merchant and time is already in the app. If this is another one, give a different time.")
+        return buildJsonObject {
+            put("transaction_id", id); put("merchant", merchant); put("category", category); put("type", type.name)
+            put("amount", amount.toPlainString()); put("currency", currency); put("date", date.toString())
+        }
+    }
+
+    /** The edit screen's checks, on the row as it is now. */
+    private suspend fun edit(args: JsonObject): JsonObject = database.withTransaction {
+        val old = existing(args)
+        val type = args.type() ?: old.transactionType
+        if (type == TransactionType.TRANSFER && old.transactionType != type) throw Refused("Mark it as a transfer in the app.")
+        val amount = args.amount() ?: old.amount
+        val category = args.string("category")?.let { categoryFor(it, type).name } ?: old.category
+        val refund = args["refund"]?.jsonPrimitive?.booleanOrNull
+        if (refund == true && type != TransactionType.INCOME) throw Refused("Only money received can be a refund.")
+        if (LoanMath.blocksTypeChange(old.loanId, old.transactionType, type)) throw Refused("It's linked to a loan; unlink it in the app first.")
+        old.lentSharesTotal?.let { shares ->
+            if (type != TransactionType.EXPENSE) throw Refused("A split bill has to stay an expense.")
+            if (amount < shares) throw Refused("The amount can't be below what others owe on it ($shares).")
+        }
+        if (amount.compareTo(old.amount) != 0 && transactions.hasSplits(old.id)) {
+            throw Refused("It's divided between categories; change its amount in the app.")
+        }
+        val updated = old.copy(
+            amount = amount,
+            merchantName = args.string("merchant")?.trim() ?: old.merchantName,
+            category = category,
+            transactionType = type,
+            dateTime = args.string("date")?.let { BridgeToolLogic.dateTime(it, old.dateTime.toLocalTime()) ?: throw Refused(BAD_DATE) } ?: old.dateTime,
+            description = if ("notes" in args) args.string("notes") else old.description,
+            excludedFromAnalytics = args["excluded"]?.jsonPrimitive?.booleanOrNull ?: old.excludedFromAnalytics,
+            budgetImpactType = when {
+                type != TransactionType.INCOME || refund == false -> null
+                refund == true -> BudgetImpactType.DEDUCT_SPENT
+                else -> old.budgetImpactType
+            },
+            budgetCategory = when {
+                type != TransactionType.INCOME || refund == false -> null
+                refund == true -> old.budgetCategory ?: category
+                else -> old.budgetCategory
+            },
+        )
+        if (updated == old) throw Refused("Nothing to change.")
+        saveEdit.save(old, updated)
+        val changes = listOf(
+            Triple("amount", old.amount.toPlainString(), updated.amount.toPlainString()),
+            Triple("merchant", old.merchantName, updated.merchantName),
+            Triple("category", old.category, updated.category),
+            Triple("type", old.transactionType.name, updated.transactionType.name),
+            Triple("date", old.dateTime.toString(), updated.dateTime.toString()),
+            Triple("notes", old.description.orEmpty(), updated.description.orEmpty()),
+            Triple("excluded", old.excludedFromAnalytics.toString(), updated.excludedFromAnalytics.toString()),
+            Triple("refund", (old.budgetImpactType == BudgetImpactType.DEDUCT_SPENT).toString(), (updated.budgetImpactType == BudgetImpactType.DEDUCT_SPENT).toString()),
+        ).filter { it.second != it.third }
+        buildJsonObject {
+            put("transaction_id", old.id); put("merchant", updated.merchantName)
+            put("amount", updated.amount.toPlainString()); put("currency", updated.currency)
+            putJsonArray("changes") {
+                changes.forEach { (field, from, to) -> add(buildJsonObject { put("field", field); put("from", from); put("to", to) }) }
+            }
+        }
+    }
+
+    private suspend fun delete(args: JsonObject): JsonObject {
+        val old = existing(args)
+        removeTransaction(old.id)
+        return buildJsonObject {
+            put("deleted", old.id); put("merchant", old.merchantName)
+            put("amount", old.amount.toPlainString()); put("currency", old.currency)
+        }
+    }
+
+    private suspend fun existing(args: JsonObject): com.pennywiseai.tracker.data.database.entity.TransactionEntity {
+        val id = (args["transaction_id"] as? JsonPrimitive)?.contentOrNull?.toLongOrNull() ?: throw Refused("Give transaction_id.")
+        return transactions.getTransactionById(id)?.takeIf { !it.isDeleted } ?: throw Refused("No transaction $id. Use search_transactions.")
+    }
+
+    private suspend fun findAccount(label: String): AccountBalanceEntity {
+        val matches = balances.getAllLatestBalances().first()
+            .filter { BridgeToolLogic.accountLabel(it).equals(label.trim(), ignoreCase = true) }
+        return matches.singleOrNull() ?: throw Refused("No single account called \"$label\". Use the exact name from list_accounts.")
+    }
+
+    private suspend fun categoryFor(name: String, type: TransactionType): CategoryEntity {
+        val category = findCategory(name) ?: throw Refused("No category named \"$name\". Use list_categories, or create_category first.")
+        // Money back from a payee may sit in an expense category (a refund); spending never in an income one.
+        if (category.isIncome && type != TransactionType.INCOME) throw Refused("\"${category.name}\" is a category for money received.")
+        return category
+    }
+
+    private fun JsonObject.amount(): BigDecimal? = string("amount")?.let {
+        it.toBigDecimalOrNull()?.takeIf { n -> n.signum() > 0 && n.scale() <= 8 && n.precision() <= 18 }
+            ?: throw Refused("amount must be a positive number, like 250 or 99.50.")
+    }
+
+    private fun JsonObject.type(): TransactionType? = string("type")?.let { t ->
+        TransactionType.entries.firstOrNull { it.name.equals(t, ignoreCase = true) } ?: throw Refused("Unknown type $t.")
+    }
+
     private suspend fun inRange(args: JsonObject): List<com.pennywiseai.tracker.data.database.entity.TransactionEntity>? {
         val from = args.date("from") ?: return null
         val to = args.date("to") ?: return null
@@ -203,6 +359,7 @@ class BridgeTools @Inject constructor(
 
     private companion object {
         const val MAX_BATCH = 100
+        const val BAD_DATE = "Give date as YYYY-MM-DD or YYYY-MM-DDTHH:MM."
     }
 
     private fun text(s: String, isError: Boolean) = buildJsonObject {

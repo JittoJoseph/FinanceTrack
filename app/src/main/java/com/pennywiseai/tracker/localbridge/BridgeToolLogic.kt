@@ -78,6 +78,7 @@ object BridgeToolLogic {
             putJsonArray("transactions") {
                 shown.forEach { t ->
                     add(buildJsonObject {
+                        put("id", t.id)
                         put("date", t.dateTime.toString())
                         put("merchant", t.merchantName)
                         aliases[t.merchantName]?.let { put("alias", it) }
@@ -85,6 +86,9 @@ object BridgeToolLogic {
                         put("type", t.transactionType.name)
                         put("amount", money(t.amount, t.currency))
                         accountOf(t)?.let { put("account", it) }
+                        t.description?.let { put("notes", it) }
+                        if (t.excludedFromAnalytics) put("excluded", true)
+                        if (t.isRefund()) put("refund", true)
                     })
                 }
             }
@@ -146,8 +150,7 @@ object BridgeToolLogic {
         putJsonArray("accounts") {
             balances.forEach { b ->
                 add(buildJsonObject {
-                    val last4 = b.accountLast4.takeUnless { it == AccountBalanceEntity.WALLET_ACCOUNT_MARKER }
-                    put("account", maskedAccount(b.bankName, last4) ?: b.bankName)
+                    put("account", accountLabel(b))
                     put("kind", if (b.isCreditCard) "credit card" else (b.accountType ?: "account").lowercase())
                     put(if (b.isCreditCard) "outstanding" else "balance", money(b.balance, b.currency))
                     b.creditLimit?.let { put("credit_limit", money(it, b.currency)) }
@@ -217,6 +220,23 @@ object BridgeToolLogic {
     private fun money(amount: BigDecimal, currency: String) = buildJsonObject {
         put("amount", amount.setScale(2, RoundingMode.HALF_UP).toPlainString())
         put("currency", currency)
+    }
+
+    /** How list_accounts names an account, and how the write tools find it again. */
+    fun accountLabel(b: AccountBalanceEntity): String =
+        maskedAccount(b.bankName, b.accountLast4.takeUnless { it == AccountBalanceEntity.WALLET_ACCOUNT_MARKER }) ?: b.bankName
+
+    /** A day alone takes [time]: when adding, now for today and noon for any other day. */
+    fun dateTime(value: String, time: java.time.LocalTime? = null): java.time.LocalDateTime? = try {
+        if (value.length > 10) {
+            java.time.LocalDateTime.parse(value.replace(' ', 'T'))
+        } else {
+            val day = java.time.LocalDate.parse(value)
+            val now = java.time.LocalDateTime.now()
+            day.atTime(time ?: if (day == now.toLocalDate()) now.toLocalTime() else java.time.LocalTime.NOON)
+        }
+    } catch (_: java.time.format.DateTimeParseException) {
+        null
     }
 
     /** "HDFC ••4821"; only the last four digits ever leave the phone. */

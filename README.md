@@ -2,7 +2,7 @@
 
 A private expense tracker for Android. It reads bank SMS and UPI app notifications on
 the phone and keeps accounts, cards, spending and budgets up to date. Nothing leaves
-the phone.
+the phone unless you connect an AI agent.
 
 - Balances from SMS for 170+ banks, card outstanding from the bank's available limit
 - Imports Google Pay, super.money, SBI, PhonePe, Paytm, ICICI and slice statements without duplicates
@@ -25,7 +25,17 @@ Needs JDK 21 and the Android SDK.
 
 Every push to `main` with a new `versionName` publishes a signed release.
 
-## Desktop access
+## AI agents
+
+Settings → Data Management → AI agent starts a live session with an agent on your computer,
+such as Claude Code. Tell it to connect to the address shown, then tap the number it gives
+you. It can search, add and edit transactions and import statements, as far as you allow,
+and you watch each step on the phone. Leaving the page ends its access.
+
+No cloud server: phone and computer must be on the same network. The connection isn't
+encrypted, so use it on networks you trust; what the agent reads goes to its provider.
+
+## Desktop access over USB
 
 `tools/financetrack-mcp` is an MCP server that reads and edits the app's data over USB
 through adb, so Claude or any other MCP client can work with it.

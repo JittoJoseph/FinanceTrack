@@ -179,6 +179,12 @@ fun PennyWiseNavHost(
             )
         }
 
+        entry<AgentAccessSettings> { key ->
+            com.pennywiseai.tracker.ui.screens.settings.AgentAccessScreen(
+                onNavigateBack = { backStack.pop(key) }
+            )
+        }
+
         entry<LearnedCategories> { key ->
             com.pennywiseai.tracker.ui.screens.settings.LearnedCategoriesScreen(
                 onNavigateBack = { backStack.pop(key) }

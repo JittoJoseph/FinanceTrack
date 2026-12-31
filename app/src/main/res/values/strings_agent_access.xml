@@ -1,0 +1,56 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- The AI agent page: a live session with an agent on the same network (localbridge/AgentAccess). -->
+<resources>
+    <string name="agent_access_title">AI agent</string>
+    <string name="agent_access_subtitle">Let an AI agent on your computer use the app</string>
+
+    <string name="agent_idle_title">Work with your AI agent</string>
+    <string name="agent_idle_body">Ask an agent on your computer, like Claude Code, to add, find or fix things here. It only has access while this page is open.</string>
+    <string name="agent_start">Start session</string>
+    <string name="agent_failed">Couldn\'t start. Try again.</string>
+
+    <string name="agent_waiting_title">Waiting for your agent</string>
+    <string name="agent_waiting_body">On your computer, tell it:</string>
+    <string name="agent_waiting_say">Connect to FinanceTrack at %s</string>
+    <string name="agent_waiting_network">Your phone and computer need to be on the same Wi-Fi or hotspot.</string>
+    <string name="agent_no_network">Connect to Wi-Fi or turn on your hotspot</string>
+
+    <string name="agent_ask_title">%s wants to connect</string>
+    <string name="agent_ask_body">Tap the number it shows you.</string>
+    <string name="agent_ask_from">From %s</string>
+    <string name="agent_ask_deny">Not me</string>
+    <string name="agent_ask_wrong">That wasn\'t the number, so it wasn\'t let in.</string>
+
+    <string name="agent_connected_ready">Connected</string>
+    <string name="agent_disconnect">Disconnect</string>
+    <string name="agent_empty">What it does shows up here as it happens.</string>
+    <plurals name="agent_changes">
+        <item quantity="one">%d change</item>
+        <item quantity="other">%d changes</item>
+    </plurals>
+    <plurals name="agent_lookups">
+        <item quantity="one">%d lookup</item>
+        <item quantity="other">%d lookups</item>
+    </plurals>
+
+    <string name="agent_allow_section">What it can do</string>
+    <string name="agent_allow_edit">Make changes</string>
+    <string name="agent_allow_edit_subtitle">Add, edit and delete, and import statements. Off means read only.</string>
+    <string name="agent_allow_messages">Read your SMS</string>
+    <string name="agent_allow_messages_subtitle">All messages, including one-time codes. It can rescan for transactions without this.</string>
+    <string name="agent_privacy">The connection isn\'t encrypted, so use it on networks you trust. What the agent reads goes to the company that runs it.</string>
+
+    <string name="agent_did_search">Searched transactions</string>
+    <string name="agent_did_summary">Checked spending</string>
+    <string name="agent_did_accounts">Looked at accounts</string>
+    <string name="agent_did_sms">Read SMS</string>
+    <string name="agent_did_add">Added</string>
+    <string name="agent_did_edit">Changed</string>
+    <string name="agent_did_delete">Deleted</string>
+    <string name="agent_did_sort">Sorted merchants</string>
+    <string name="agent_did_rename">Renamed merchants</string>
+    <string name="agent_did_preview">Read a statement</string>
+    <string name="agent_did_import">Imported a statement</string>
+    <string name="agent_did_rescan">Rescanned SMS</string>
+    <string name="agent_failed_label">Didn\'t work</string>
+</resources>

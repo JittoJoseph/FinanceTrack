@@ -155,6 +155,9 @@ data object Webhooks : NavKey
 data object BackgroundAccess : NavKey
 
 @Serializable
+data object AgentAccessSettings : NavKey
+
+@Serializable
 data object LearnedCategories : NavKey
 
 @Serializable

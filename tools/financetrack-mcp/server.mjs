@@ -13,7 +13,6 @@ import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { createInterface } from "node:readline";
 import net from "node:net";
-import { PHONE_TOOLS } from "./phone-tools.mjs";
 
 function findAdb() {
 	if (process.env.ADB) return process.env.ADB;
@@ -40,63 +39,18 @@ const CANDIDATE_PACKAGES = ["dev.jitto.financetrack", "dev.jitto.financetrack.de
 const readOnly = { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: false };
 const write = { readOnlyHint: false, destructiveHint: true, idempotentHint: false, openWorldHint: false };
 const none = { type: "object", properties: {} };
-const bankLast4 = { bank: { type: "string", description: "Bank name exactly as list_accounts shows it" }, last4: { type: "string" } };
 
-const BRIDGE_TOOLS = [
+// Tools the phone answers over USB only; the shared ones are in the app's agent_tools.json.
+const USB_TOOLS = [
 	{ name: "sql_query", title: "Query the app database", annotations: readOnly,
 		description: "Run a read-only SQL query on the app's Room database (SQLite). Tables include transactions, account_balances, cards, categories, merchant_mappings, merchant_aliases, budgets, budget_categories, transaction_rules, subscriptions. Use sqlite_master to discover the schema. Bind values with ? and args.",
 		inputSchema: { type: "object", properties: { sql: { type: "string" }, args: { type: "array", items: {} }, limit: { type: "integer", default: 500 } }, required: ["sql"] } },
 	{ name: "sql_exec", title: "Change the app database", annotations: write,
 		description: "Run one write statement (INSERT/UPDATE/DELETE) on the app database. Prefer the dedicated tools; use this for fixes they don't cover. Confirms the statement ran; check the result with sql_query.",
 		inputSchema: { type: "object", properties: { sql: { type: "string" }, args: { type: "array", items: {} } }, required: ["sql"] } },
-	{ name: "rescan_sms", title: "Rescan SMS", annotations: { ...write, destructiveHint: false },
-		description: "Start the app's SMS scan. Default picks up new messages; all: true re-reads every message in the tracking window. Either way, rows already saved are recognised and kept as they are (nothing is cleared).",
-		inputSchema: { type: "object", properties: { all: { type: "boolean", default: false } } } },
-	{ name: "tracking_start_date", title: "Tracking start date", annotations: { ...write, destructiveHint: false },
-		description: "Read or set the tracking start date (stored in the app's settings: SMS scan period → custom date). SMS before it are ignored; each account's balance is seeded from the last balance its bank reported before it. Setting it makes the next scan read the whole window.",
-		inputSchema: { type: "object", properties: { date: { type: "string", description: "YYYY-MM-DD; omit to read" } } } },
-	{ name: "account_holder_name", title: "Account holder name", annotations: { ...write, destructiveHint: false },
-		description: "Read or set the profile name. Payments to or from this name are treated as transfers between the user's own accounts and left out of totals (applies to transactions saved from now on).",
-		inputSchema: { type: "object", properties: { name: { type: "string", description: "Full name as banks print it, e.g. on UPI transfers; omit to read" } } } },
-	{ name: "create_recurring", title: "Add a regular payment", annotations: { ...write, destructiveHint: false },
-		description: "Add a regular payment such as rent, a mess fee or money sent home. It appears under Subscriptions, counts as a bill due in Safe to spend, and is marked paid when a matching charge arrives: same payee at about the same amount, or — when the payee changes, like a new mess — a charge in the same category at half to one-and-a-half times the amount.",
-		inputSchema: { type: "object", properties: {
-			name: { type: "string", description: "Payee as the bank SMS shows it" }, amount: { type: "string" },
-			next_date: { type: "string", description: "Next due date, YYYY-MM-DD" }, category: { type: "string", description: "Exact name from list_categories" },
-			cycle: { type: "string", enum: ["Weekly", "Monthly", "Quarterly", "Yearly"], default: "Monthly" }, currency: { type: "string", default: "INR" },
-		}, required: ["name", "amount", "next_date"] } },
-	{ name: "create_budget", title: "Create budget", annotations: { ...write, destructiveHint: false },
-		description: "Create a monthly budget. Without categories it caps all spending at limit; with categories each gets its own amount (use exact names from list_categories). type: LIMIT (cap spending), TARGET (save towards) or EXPECTED (planned income/expense).",
-		inputSchema: { type: "object", properties: {
-			name: { type: "string" }, limit: { type: "string", description: "Total, e.g. \"18665\"" },
-			currency: { type: "string", default: "INR" }, type: { type: "string", enum: ["LIMIT", "TARGET", "EXPECTED"], default: "LIMIT" },
-			categories: { type: "array", items: { type: "object", properties: { category: { type: "string" }, amount: { type: "string" } }, required: ["category", "amount"] } },
-		}, required: ["name"] } },
-	{ name: "scan_status", title: "SMS scan status", annotations: readOnly, description: "State and progress of the SMS scan.", inputSchema: none },
 	{ name: "diagnostics", title: "App diagnostics", annotations: readOnly,
 		description: "Recent problems from the app's background work (failed or skipped balance updates, scan errors) since the app started. clear: true empties the list after reading.",
 		inputSchema: { type: "object", properties: { clear: { type: "boolean" } } } },
-	{ name: "hidden_accounts", title: "Hide or show an account", annotations: { ...write, destructiveHint: false },
-		description: "With no arguments, list hidden accounts (keys Bank_last4). With bank, last4 and hidden, hide or show that account; hidden accounts are left out of totals and their transactions are ignored.",
-		inputSchema: { type: "object", properties: { ...bankLast4, hidden: { type: "boolean" } } } },
-	{ name: "merge_accounts", title: "Merge accounts", annotations: write,
-		description: "Merge a duplicate account into the real one: moves its transactions, re-links its cards and deletes the source. One-way.",
-		inputSchema: { type: "object", properties: { source_bank: { type: "string" }, source_last4: { type: "string" }, target_bank: { type: "string" }, target_last4: { type: "string" } }, required: ["source_bank", "source_last4", "target_bank", "target_last4"] } },
-	{ name: "delete_account", title: "Delete account", annotations: write,
-		description: "Delete an account's balance history (its transactions stay). For accounts that don't exist, like another person's account picked up from a transfer SMS.",
-		inputSchema: { type: "object", properties: bankLast4, required: ["bank", "last4"] } },
-	{ name: "set_balance", title: "Set account balance", annotations: { ...write, destructiveHint: false },
-		description: "Set an account's balance to the figure the user reads in their bank app, as of now. Later SMS transactions move from it. Use when a bank skipped some SMS and the balance drifted.",
-		inputSchema: { type: "object", properties: { ...bankLast4, balance: { type: "string" } }, required: ["bank", "last4", "balance"] } },
-	{ name: "split_transaction", title: "Split a bill", annotations: { ...write, destructiveHint: false },
-		description: "Split a spend with people, like 'Split with' in the app: each share becomes money that person owes (shown under Loans), and only the user's part counts as spending. Money later received from them repays it automatically. An empty shares list removes the split.",
-		inputSchema: { type: "object", properties: {
-			transaction_id: { type: "integer", description: "From search_transactions or sql_query" },
-			shares: { type: "array", items: { type: "object", properties: { name: { type: "string" }, amount: { type: "string" } }, required: ["name", "amount"] } },
-		}, required: ["transaction_id", "shares"] } },
-	{ name: "record_repayment", title: "Record money back", annotations: { ...write, destructiveHint: false },
-		description: "Record money received from someone who owes the user a split share or loan: link an existing money-in transaction (transaction_id), or record an amount the bank never texted about.",
-		inputSchema: { type: "object", properties: { name: { type: "string", description: "Person, as named in the split" }, transaction_id: { type: "integer" }, amount: { type: "string" } }, required: ["name"] } },
 	{ name: "statement_preview", title: "Preview a statement import", annotations: readOnly,
 		description: "Read a statement PDF from this computer (Google Pay, PhonePe, Paytm, slice, super.money, ICICI, SBI, Axis Bank) with the app's own parsers, and list every row with its index and whether the app already has it (from SMS or an earlier import). Writes nothing.",
 		inputSchema: { type: "object", properties: { path: { type: "string", description: "Absolute path of the PDF on this computer" }, password: { type: "string" } }, required: ["path"] } },
@@ -106,10 +60,11 @@ const BRIDGE_TOOLS = [
 	{ name: "statement_import", title: "Import a statement", annotations: { ...write, destructiveHint: false },
 		description: "Import a statement PDF from this computer. keep: the row indices from statement_preview to add (default: every row the app doesn't have yet). Rows already in the app are matched, not duplicated, and may gain details (payee name, reference).",
 		inputSchema: { type: "object", properties: { path: { type: "string" }, password: { type: "string" }, keep: { type: "array", items: { type: "integer" } } }, required: ["path"] } },
-	{ name: "link_card", title: "Link card to account", annotations: { ...write, destructiveHint: false },
-		description: "Link a debit card (id from sql_query on cards) to the bank account it draws from, so its spends count on that account. Omit account_last4 to unlink.",
-		inputSchema: { type: "object", properties: { card_id: { type: "integer" }, account_last4: { type: "string" } }, required: ["card_id"] } },
 ];
+
+const SHARED_TOOLS = JSON.parse(readFileSync(
+	join(dirname(fileURLToPath(import.meta.url)), "..", "..", "app", "src", "main", "assets", "agent_tools.json"), "utf8",
+)).shared.map(({ needs, ...tool }) => tool);
 
 const DESKTOP_TOOLS = [
 	{ name: "phone_status", title: "Phone status", annotations: readOnly,
@@ -123,7 +78,7 @@ const DESKTOP_TOOLS = [
 		} } },
 ];
 
-const PHONE_NAMES = new Set([...PHONE_TOOLS, ...BRIDGE_TOOLS].map((t) => t.name));
+const PHONE_NAMES = new Set([...SHARED_TOOLS, ...USB_TOOLS].map((t) => t.name));
 
 // --- adb ---------------------------------------------------------------------------------
 
@@ -268,7 +223,7 @@ rl.on("line", async (line) => {
 				instructions: "Reads and edits the FinanceTrack expense tracker on the user's USB-connected Android phone, and reads its SMS inbox. Amounts carry a currency; never add different currencies.",
 			};
 		} else if (method === "tools/list") {
-			result = { tools: [...DESKTOP_TOOLS, ...PHONE_TOOLS, ...BRIDGE_TOOLS] };
+			result = { tools: [...DESKTOP_TOOLS, ...SHARED_TOOLS, ...USB_TOOLS] };
 		} else if (method === "tools/call") {
 			result = await callTool(params.name, params.arguments);
 		} else if (method === "ping") {
