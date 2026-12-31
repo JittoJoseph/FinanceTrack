@@ -637,10 +637,17 @@ class SBIBankParser : BaseIndianBankParser() {
     }
 
     /**
-     * Parses UPI-Mandate subscription information from SBI messages.
+     * Parses UPI-Mandate subscription information from SBI messages. Null unless the message says a
+     * mandate now exists on an SBI account: a request still to be approved isn't one, nor is a
+     * cancelled one. "UPI-Mandate successfully created towards X for Rs100 -SBI" names no account
+     * because it goes to every @oksbi UPI ID, whichever bank pays, and for one-time mandates such as
+     * share applications too, so it doesn't show that anything repeats.
      */
     fun parseUPIMandateSubscription(message: String): UPIMandateInfo? {
         if (!isUPIMandateNotification(message) && !isEMandateNotification(message)) {
+            return null
+        }
+        if (NOT_A_NEW_MANDATE.containsMatchIn(message) || !NAMES_ACCOUNT.containsMatchIn(message)) {
             return null
         }
 
@@ -709,6 +716,14 @@ class SBIBankParser : BaseIndianBankParser() {
             umn = umn,
             accountLast4 = extractAccountLast4(message)
         )
+    }
+
+    private companion object {
+        val NOT_A_NEW_MANDATE = Regex(
+            """\bcollect request\b|\b(?:revoked|cancell?ed|declined|rejected|expired|paused)\b""",
+            RegexOption.IGNORE_CASE
+        )
+        val NAMES_ACCOUNT = Regex("""\bUMN\b|\bA/c\b|\bcard ending\b""", RegexOption.IGNORE_CASE)
     }
 
     /**

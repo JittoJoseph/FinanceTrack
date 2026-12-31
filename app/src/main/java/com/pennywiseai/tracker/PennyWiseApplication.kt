@@ -40,6 +40,9 @@ class PennyWiseApplication : Application(), Configuration.Provider {
     lateinit var placeholderMerchantCleanup: com.pennywiseai.tracker.data.manager.PlaceholderMerchantCleanup
 
     @Inject
+    lateinit var mandateSubscriptionCleanup: com.pennywiseai.tracker.data.manager.MandateSubscriptionCleanup
+
+    @Inject
     lateinit var appLockRepository: AppLockRepository
 
     @Inject
@@ -113,6 +116,8 @@ class PennyWiseApplication : Application(), Configuration.Provider {
 
         // One-time repair of categories an "Unknown" merchant spread before 2.26.4.
         applicationScope.launch { runCatching { placeholderMerchantCleanup.runOnce() } }
+        // One-time removal of subscriptions made from one-time or cancelled SBI mandates before 2.28.2.
+        applicationScope.launch { runCatching { mandateSubscriptionCleanup.runOnce() } }
 
         // Re-arm the daily folder backup on process start when the user has it enabled,
         // so scheduled work survives reboots / app updates that clear WorkManager state.

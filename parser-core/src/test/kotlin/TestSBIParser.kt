@@ -9,6 +9,27 @@ import java.math.BigDecimal
 
 class SBIBankParserTest {
 
+    @Test
+    fun `only a mandate on an SBI account is a subscription`() {
+        val parser = SBIBankParser()
+        val info = parser.parseUPIMandateSubscription(
+            "Your UPI-Mandate for Rs.149.00 is successfully created towards Sample Music from A/c No: XXXXXX1234. UMN:abc123@oksbi. If not you, kindly report on 18001234. -SBI"
+        )
+        Assertions.assertEquals("Sample Music", info?.merchant)
+        Assertions.assertEquals(BigDecimal("149.00"), info?.amount)
+        Assertions.assertEquals("abc123@oksbi", info?.umn)
+
+        listOf(
+            "Dear Customer, You have received a UPI-Mandate collect request from Sample Limited for Rs.14500.00. Login into Google Pay application to authorize. -SBI",
+            "UPI-Mandate successfully created towards Sample Limited for Rs14500.00 -SBI",
+            "UPI-Mandate successfully Revoked by Sample Music for Rs149.00 -SBI",
+            "Your UPI-Mandate is successfully cancelled towards Sample Music for 149.00 from A/c No.XXXXXX1234. UMN:abc123@oksbi -SBI",
+        ).forEach {
+            Assertions.assertNull(parser.parseUPIMandateSubscription(it), it)
+            Assertions.assertNull(parser.parse(it, "JD-SBIUPI-S", 0L), it)
+        }
+    }
+
     @TestFactory
     fun `sbi parser handles debit alerts`(): List<DynamicTest> {
         val parser = SBIBankParser()
