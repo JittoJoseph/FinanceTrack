@@ -131,6 +131,25 @@ class SplitRulesTest {
     }
 
     @Test
+    fun `a split card purchase stays a card purchase`() {
+        val card = com.pennywiseai.tracker.data.database.entity.TransactionEntity(
+            id = 1, amount = d("600"), merchantName = "UPI Payment", category = "Food",
+            transactionType = com.pennywiseai.tracker.data.database.entity.TransactionType.CREDIT,
+            dateTime = java.time.LocalDateTime.of(2026, 10, 1, 20, 0), transactionHash = "h", currency = "INR",
+            lentSharesTotal = d("400")
+        )
+        val credit = com.pennywiseai.tracker.data.database.entity.TransactionType.CREDIT
+        val expense = com.pennywiseai.tracker.data.database.entity.TransactionType.EXPENSE
+        val income = com.pennywiseai.tracker.data.database.entity.TransactionType.INCOME
+        // A statement naming the shop changes nothing else.
+        assertEquals(credit, SplitRules.keepSplitBill(card, card.copy(merchantName = "Sample Cafe")).transactionType)
+        assertEquals(credit, SplitRules.keepSplitBill(card, card.copy(transactionType = income)).transactionType)
+        // Between the two kinds of spending the edit wins, either way.
+        assertEquals(expense, SplitRules.keepSplitBill(card, card.copy(transactionType = expense)).transactionType)
+        assertEquals(credit, SplitRules.keepSplitBill(card.copy(transactionType = expense), card).transactionType)
+    }
+
+    @Test
     fun `a rule's type change on a split bill isn't recorded as applied`() {
         val bill = com.pennywiseai.tracker.data.database.entity.TransactionEntity(
             id = 1, amount = d("1000"), merchantName = "Dinner", category = "Food",

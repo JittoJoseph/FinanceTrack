@@ -69,8 +69,9 @@ object SplitRules {
         }
 
     /**
-     * [updated] as it may be written over [persisted]: a split bill stays an
-     * expense in its own currency and never drops below its shares, so no
+     * [updated] as it may be written over [persisted]: a split bill stays
+     * spending (an expense or a card purchase) in its own currency and never
+     * drops below its shares, so no
      * bulk edit, rule or re-parse can leave shares on a bill that can't hold
      * them. Anything else passes through.
      */
@@ -82,11 +83,18 @@ object SplitRules {
     ): TransactionEntity {
         if (persisted == null || shares == null) return updated
         return updated.copy(
-            transactionType = TransactionType.EXPENSE,
+            transactionType = when {
+                isSpending(updated.transactionType) -> updated.transactionType
+                isSpending(persisted.transactionType) -> persisted.transactionType
+                else -> TransactionType.EXPENSE
+            },
             currency = persisted.currency,
             amount = if (updated.amount < shares) persisted.amount else updated.amount,
         )
     }
+
+    /** What can be split: money you spent, from an account or on a card. */
+    fun isSpending(type: TransactionType): Boolean = type == TransactionType.EXPENSE || type == TransactionType.CREDIT
 
     private fun List<BigDecimal>.sum(): BigDecimal = fold(BigDecimal.ZERO, BigDecimal::add)
 }

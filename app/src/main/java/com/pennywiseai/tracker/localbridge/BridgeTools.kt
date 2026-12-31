@@ -259,7 +259,7 @@ class BridgeTools @Inject constructor(
         if (refund == true && type != TransactionType.INCOME) throw Refused("Only money received can be a refund.")
         if (LoanMath.blocksTypeChange(old.loanId, old.transactionType, type)) throw Refused("It's linked to a loan; unlink it in the app first.")
         old.lentSharesTotal?.let { shares ->
-            if (type != TransactionType.EXPENSE) throw Refused("A split bill has to stay an expense.")
+            if (!com.pennywiseai.tracker.domain.loan.SplitRules.isSpending(type)) throw Refused("A split bill has to stay an expense or a card purchase.")
             if (amount < shares) throw Refused("The amount can't be below what others owe on it ($shares).")
         }
         if (amount.compareTo(old.amount) != 0 && transactions.hasSplits(old.id)) {

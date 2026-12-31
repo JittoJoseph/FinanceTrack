@@ -152,7 +152,7 @@ open class TransactionRepository @Inject constructor(
     /**
      * Writes [transaction] so a split bill (#346) survives a stale copy of the
      * row: whether it's split comes from its loan_shares rows, not the stored
-     * total; it stays an expense in its currency, at least its shares; and
+     * total; it stays spending in its currency, at least its shares; and
      * `lent_shares_total` is written from those same rows.
      */
     private suspend fun writeKeepingSplit(transaction: TransactionEntity) {
