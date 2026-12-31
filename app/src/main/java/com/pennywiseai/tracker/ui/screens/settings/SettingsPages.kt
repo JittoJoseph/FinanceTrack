@@ -43,7 +43,6 @@ import com.pennywiseai.tracker.data.preferences.DateFormatStyle
 import com.pennywiseai.tracker.data.preferences.NumberFormatStyle
 import com.pennywiseai.tracker.domain.loan.UpiRequest
 import com.pennywiseai.tracker.domain.model.BudgetCycle
-import com.pennywiseai.tracker.navigation.AgentAccessSettings
 import com.pennywiseai.tracker.navigation.BackgroundAccess
 import com.pennywiseai.tracker.navigation.LearnedCategories
 import com.pennywiseai.tracker.data.manager.ConscienceText
@@ -1226,19 +1225,6 @@ private fun DataPage(
             subtitle = stringResource(R.string.settings_import_csv_subtitle),
             onClick = { csvImportLauncher.launch("*/*") },
             position = ListItemPosition.Bottom
-        )
-    }
-
-    SectionHeaderV2(title = stringResource(R.string.agent_access_title))
-    SettingsGroup {
-        SettingsNavItem(
-            icon = Icons.Default.Link,
-            iconBgColor = indigo_light,
-            iconTint = indigo_dark,
-            title = stringResource(R.string.agent_access_title),
-            subtitle = stringResource(R.string.agent_access_subtitle),
-            onClick = { onNavigate(AgentAccessSettings) },
-            position = ListItemPosition.Single
         )
     }
 

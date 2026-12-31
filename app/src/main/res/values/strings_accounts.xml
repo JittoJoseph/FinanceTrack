@@ -18,6 +18,8 @@
     <string name="account_detail_billed">Billed</string>
     <string name="account_detail_unbilled">Unbilled</string>
     <string name="account_detail_current_balance">Current Balance</string>
+    <string name="account_detail_blocked">%1$s blocked for %2$s</string>
+    <string name="account_detail_blocked_note">Set aside by your bank for a payment. It counts as spent only if the bank takes it.</string>
     <string name="account_detail_income">Income</string>
     <string name="account_detail_expenses">Expenses</string>
     <string name="account_detail_net">Net</string>

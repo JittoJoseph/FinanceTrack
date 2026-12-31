@@ -319,4 +319,28 @@ Not you? SMS BLOCK 6018 to 919951860002""",
         )
         return ParserTestUtils.runTestSuite(AxisBankParser(), cases)
     }
+
+    @TestFactory
+    fun `blocked funds are not a transaction`(): List<DynamicTest> = ParserTestUtils.runTestSuite(
+        AxisBankParser(),
+        listOf(ParserTestCase(name = "UPI mandate hold", message = HOLD, sender = "VM-AXISBK-S", shouldParse = false))
+    )
+
+    @Test
+    fun `blocked funds are read as a hold`() {
+        val hold = AxisBankParser().parseFundsHold(HOLD)!!
+        Assertions.assertEquals(BigDecimal("2500.00"), hold.amount)
+        Assertions.assertEquals("INR", hold.currency)
+        Assertions.assertEquals("1234", hold.accountLast4)
+        Assertions.assertEquals("SAMPLE STORE", hold.merchant)
+        Assertions.assertEquals("abc0123456789@sampleupi", hold.umn)
+        Assertions.assertTrue(hold.isEndedBy("UPI mandate abc0123456789@sampleupi has been revoked - Axis Bank"))
+        Assertions.assertFalse(hold.isEndedBy("UPI mandate other@sampleupi has been revoked - Axis Bank"))
+        Assertions.assertNull(AxisBankParser().parseFundsHold("Your Axis Bank Card no. XX1234 has been blocked."))
+    }
+
+    private companion object {
+        const val HOLD = "UPI mandate has been successfully created towards SAMPLE STORE for INR 2,500.00. " +
+            "Funds blocked from A/c no. XX1234. abc0123456789@sampleupi - Axis Bank"
+    }
 }

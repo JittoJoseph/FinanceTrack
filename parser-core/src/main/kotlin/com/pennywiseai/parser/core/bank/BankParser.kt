@@ -119,6 +119,9 @@ abstract class BankParser {
      */
     open fun isMobileWallet(): Boolean = false
 
+    /** Money this message says the bank set aside, not spent. Never a transaction. */
+    open fun parseFundsHold(smsBody: String): com.pennywiseai.parser.core.FundsHold? = null
+
     /**
      * Checks if the message is a transaction message (not OTP, promotional, etc.)
      */

@@ -2,6 +2,7 @@ package com.pennywiseai.tracker.localbridge
 
 import android.content.Context
 import android.provider.Telephony
+import android.util.Log
 import com.pennywiseai.tracker.data.repository.SmsInboxReader
 import dagger.hilt.android.qualifiers.ApplicationContext
 import kotlinx.coroutines.CoroutineScope
@@ -30,9 +31,10 @@ import javax.inject.Inject
 import javax.inject.Singleton
 
 /**
- * A live session with an AI agent on the same network. It exists only while the user keeps the
- * AI agent page open: the page calls [open], leaving it calls [close], and then the port is shut
- * and the agent's token is worthless. Nothing listens at any other time.
+ * A live session with an AI agent on the same network. The user starts it on the AI agent page and
+ * it runs, in the background too ([AgentAccessService]), until they stop it there or from the
+ * notification. Then the port is shut and the agent's token is worthless. Nothing listens at any
+ * other time, and it doesn't come back by itself after the phone restarts.
  */
 @Singleton
 class AgentAccess @Inject constructor(
@@ -51,7 +53,12 @@ class AgentAccess @Inject constructor(
         val events: List<AgentEvent> = emptyList(),
         val canEdit: Boolean = true,
         val canReadMessages: Boolean = false,
-    )
+        /** The AI agent page is on screen, so it needs no notification to ask there. */
+        val pageShown: Boolean = false,
+    ) {
+        /** What the agent is doing right now. */
+        val working: AgentEvent? get() = events.firstOrNull { it.status == AgentEvent.Status.RUNNING }
+    }
 
     private val prefs by lazy { context.getSharedPreferences("agent_access", Context.MODE_PRIVATE) }
     private val _state = MutableStateFlow(State())
@@ -97,6 +104,14 @@ class AgentAccess @Inject constructor(
             return
         }
         _state.update { it.copy(listening = true, failed = false, events = emptyList()) }
+        try {
+            AgentAccessService.start(context)
+        } catch (e: Exception) {
+            Log.e("AgentAccess", "Couldn't start the session's service", e)
+            close()
+            _state.update { it.copy(failed = true) }
+            return
+        }
         watcher = scope.launch {
             // Polled: turning a hotspot on doesn't reach ConnectivityManager's callbacks.
             while (true) {
@@ -115,18 +130,19 @@ class AgentAccess @Inject constructor(
         pairing.end()
         http.stop()
         if (state.value.listening) mcp.clearUploads()
-        _state.update { State(canEdit = it.canEdit, canReadMessages = it.canReadMessages) }
+        // What it did stays on the page until the next session.
+        _state.update {
+            State(
+                canEdit = it.canEdit, canReadMessages = it.canReadMessages, pageShown = it.pageShown,
+                events = it.events.filter { e -> e.status != AgentEvent.Status.RUNNING }
+            )
+        }
     }
 
     /** The number the user tapped; null is "Not me". */
     fun answer(number: Int?): Boolean = pairing.answer(number).also { showPairing() }
 
-    /** Ends the agent's access but keeps the page waiting for another. */
-    fun disconnect() {
-        pairing.end()
-        mcp.clearUploads()
-        showPairing()
-    }
+    fun setPageShown(shown: Boolean) = _state.update { it.copy(pageShown = shown) }
 
     private fun showPairing() = _state.update {
         if (it.listening) it.copy(asking = pairing.pending, client = pairing.client) else it

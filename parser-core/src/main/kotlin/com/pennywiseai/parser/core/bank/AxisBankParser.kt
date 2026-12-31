@@ -1,5 +1,6 @@
 package com.pennywiseai.parser.core.bank
 
+import com.pennywiseai.parser.core.FundsHold
 import com.pennywiseai.parser.core.ParsedTransaction
 import com.pennywiseai.parser.core.TransactionType
 import java.math.BigDecimal
@@ -22,6 +23,7 @@ class AxisBankParser : BaseIndianBankParser() {
 
     override fun parse(smsBody: String, sender: String, timestamp: Long): ParsedTransaction? {
         if (!canHandle(sender)) return super.parse(smsBody, sender, timestamp)
+        if (parseFundsHold(smsBody) != null) return null
         reversalPattern.find(smsBody)?.let { m ->
             val amount = m.groupValues[1].replace(",", "").toBigDecimalOrNull() ?: return null
             return ParsedTransaction(
@@ -40,6 +42,26 @@ class AxisBankParser : BaseIndianBankParser() {
         return super.parse(smsBody, sender, timestamp)
     }
 
+
+    /**
+     * A one-time UPI mandate: "UPI mandate has been successfully created towards SAMPLE STORE for
+     * INR 2,500.00. Funds blocked from A/c no. XX1234. abc123@upi - Axis Bank".
+     */
+    private val fundsHoldPattern = Regex(
+        """towards\s+(.+?)\s+for\s+INR\s*([\d,]+(?:\.\d{1,2})?)\.?\s+Funds\s+blocked\s+from\s+A/c\s+no\.?\s*([X*\d]+)\.?(?:\s*([\w.\-]+@\w+))?""",
+        setOf(RegexOption.IGNORE_CASE, RegexOption.DOT_MATCHES_ALL)
+    )
+
+    override fun parseFundsHold(smsBody: String): FundsHold? {
+        val m = fundsHoldPattern.find(smsBody) ?: return null
+        return FundsHold(
+            amount = m.groupValues[2].replace(",", "").toBigDecimalOrNull() ?: return null,
+            currency = getCurrency(),
+            accountLast4 = extractLast4Digits(m.groupValues[3]) ?: return null,
+            merchant = cleanMerchantName(m.groupValues[1].trim()),
+            umn = m.groupValues[4].takeIf { it.isNotBlank() }
+        )
+    }
 
     override fun getBankName() = "Axis Bank"
 

@@ -46,7 +46,7 @@ class DetectBalanceDiscrepancyTransferPairTest {
                 flowOf(listOf(lateSourceLeg, purchase))
         }
 
-        assertNull(DetectBalanceDiscrepancyUseCase(balances, transactions).execute(purchase))
+        assertNull(DetectBalanceDiscrepancyUseCase(balances, transactions, mockk { coEvery { holds(any(), any(), any()) } returns emptyList() }).execute(purchase))
     }
 
     @Test
@@ -75,6 +75,6 @@ class DetectBalanceDiscrepancyTransferPairTest {
                 flowOf(listOf(noBalance, importedLater, purchase))
         }
 
-        assertNull(DetectBalanceDiscrepancyUseCase(balances, transactions).execute(purchase))
+        assertNull(DetectBalanceDiscrepancyUseCase(balances, transactions, mockk { coEvery { holds(any(), any(), any()) } returns emptyList() }).execute(purchase))
     }
 }

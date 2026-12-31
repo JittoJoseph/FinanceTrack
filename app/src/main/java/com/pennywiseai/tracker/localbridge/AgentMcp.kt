@@ -211,7 +211,7 @@ class AgentMcp(
         return """
             |FinanceTrack on the user's phone
             |
-            |An expense tracker you can use while the user keeps its AI agent page open.
+            |An expense tracker you can use while the user keeps an AI agent session running.
             |Everything works with plain HTTP; nothing needs installing.
             |
             |1. Ask to connect (put your own name in):
@@ -222,7 +222,7 @@ class AgentMcp(
             |3. Wait for them (answers when they tap, or after 25 seconds; repeat while "waiting"):
             |     curl -s $base/connect/<connect_id>
             |   When approved it returns a token. Keep it in memory only: it works until the user
-            |   leaves the page, and then you connect again.
+            |   stops the session, and then you connect again.
             |4. Use it as an MCP server (JSON-RPC) at $base/mcp. See what you can do:
             |     curl -s $base/mcp -H "Authorization: Bearer <token>" -d '{"jsonrpc":"2.0","id":1,"method":"tools/list"}'
             |   and call a tool:
@@ -233,8 +233,8 @@ class AgentMcp(
             |   returns an upload_id. Call statement_preview with it, show the user what is new, then statement_import.
             |
             |Good to know:
-            |- A 401 or no answer means the page was closed. Ask the user to open it again:
-            |  FinanceTrack > Settings > Data Management > AI agent.
+            |- A 401 or no answer means the session was stopped. Ask the user to start it again:
+            |  FinanceTrack > the menu on Home > AI agent > Start session.
             |- Next time you can find the phone yourself: it's the device on this network that answers
             |  port $PORT with a page starting "FinanceTrack on the user's phone".
             |- The user sees each thing you do on the phone as you do it.

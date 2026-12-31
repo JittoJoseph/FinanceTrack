@@ -33,6 +33,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
@@ -44,6 +45,7 @@ import com.pennywiseai.tracker.ui.components.cards.PennyWiseCardV2
 import com.pennywiseai.tracker.ui.components.cards.SectionHeaderV2
 import com.pennywiseai.tracker.ui.components.skeleton.TransactionItemSkeleton
 import com.pennywiseai.tracker.ui.theme.*
+import com.pennywiseai.tracker.utils.BlockedMoney
 import com.pennywiseai.tracker.utils.CurrencyFormatter
 import dev.chrisbanes.haze.HazeState
 import dev.chrisbanes.haze.hazeSource
@@ -109,7 +111,8 @@ fun AccountDetailScreen(
                     accountLast4 = uiState.accountLast4,
                     primaryCurrency = uiState.primaryCurrency,
                     billedOutstanding = uiState.billedOutstanding,
-                    unbilledOutstanding = uiState.unbilledOutstanding
+                    unbilledOutstanding = uiState.unbilledOutstanding,
+                    blocked = uiState.blocked
                 )
             }
 
@@ -274,7 +277,8 @@ private fun CurrentBalanceCard(
     accountLast4: String,
     primaryCurrency: String,
     billedOutstanding: BigDecimal? = null,
-    unbilledOutstanding: BigDecimal? = null
+    unbilledOutstanding: BigDecimal? = null,
+    blocked: List<BlockedMoney.Hold> = emptyList()
 ) {
     // A limit left over from an account re-typed from credit card to loan is ignored (#792).
     val isCreditCard = creditLimit != null && !isLoan
@@ -382,6 +386,27 @@ private fun CurrentBalanceCard(
                     text = AccountBalanceEntity.accountLabel(bankName, accountLast4),
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            }
+            if (blocked.isNotEmpty()) {
+                Spacer(modifier = Modifier.height(Spacing.sm))
+                blocked.forEach { hold ->
+                    Text(
+                        text = stringResource(
+                            R.string.account_detail_blocked,
+                            CurrencyFormatter.formatCurrency(hold.funds.amount, hold.funds.currency),
+                            hold.funds.merchant
+                        ),
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.onSurface,
+                        textAlign = TextAlign.Center
+                    )
+                }
+                Text(
+                    text = stringResource(R.string.account_detail_blocked_note),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    textAlign = TextAlign.Center
                 )
             }
         }

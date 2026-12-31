@@ -17,8 +17,10 @@
     <!-- Internet permission for downloading AI model -->
     <uses-permission android:name="android.permission.INTERNET" />
 
-    <!-- AI access: a user-started, timed session that keeps a line open to the relay (ADR 0002) -->
+    <!-- AI agent session: runs in the background until the user stops it (localbridge/AgentAccessService) -->
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_CONNECTED_DEVICE" />
+    <uses-permission android:name="android.permission.WAKE_LOCK" />
     <uses-permission android:name="android.permission.CHANGE_NETWORK_STATE" />
     <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
 
@@ -122,6 +124,12 @@
             android:name=".localbridge.BridgeWakeReceiver"
             android:exported="true"
             android:permission="android.permission.DUMP" />
+
+        <!-- Keeps a session with an AI agent on the same network running, with its Stop button. -->
+        <service
+            android:name=".localbridge.AgentAccessService"
+            android:exported="false"
+            android:foregroundServiceType="connectedDevice" />
 
         <!-- Quick Settings tile: swipe down -> tap -> Add Transaction -->
         <service

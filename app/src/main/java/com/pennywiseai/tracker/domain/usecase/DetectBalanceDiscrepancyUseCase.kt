@@ -4,29 +4,73 @@ import com.pennywiseai.tracker.data.database.entity.AccountBalanceEntity
 import com.pennywiseai.tracker.data.database.entity.TransactionEntity
 import com.pennywiseai.tracker.data.database.entity.TransactionType
 import com.pennywiseai.tracker.data.repository.AccountBalanceRepository
+import com.pennywiseai.tracker.data.repository.BlockedMoneyReader
 import com.pennywiseai.tracker.data.repository.TransactionRepository
 import com.pennywiseai.tracker.utils.BalanceDiscrepancy
+import com.pennywiseai.tracker.utils.BlockedMoney
 import com.pennywiseai.tracker.utils.isPairedTransferLeg
 import kotlinx.coroutines.flow.first
+import java.time.LocalDateTime
 import javax.inject.Inject
 
 /**
  * Does the balance this SMS transaction reported match what the ledger
  * predicted from the previous snapshot plus every transaction since (#734, #135)?
  * A non-null result means something is missing or double-counted in between.
+ * Money the bank blocked or let go again isn't ([BlockedMoney]).
  */
 class DetectBalanceDiscrepancyUseCase @Inject constructor(
     private val accountBalanceRepository: AccountBalanceRepository,
-    private val transactionRepository: TransactionRepository
+    private val transactionRepository: TransactionRepository,
+    private val blockedMoney: BlockedMoneyReader
 ) {
     suspend fun execute(tx: TransactionEntity): BalanceDiscrepancy? {
-        val reported = tx.balanceAfter ?: return null
         val bank = tx.bankName ?: return null
         val last4 = tx.accountNumber ?: return null
         // Transfers/credit-card legs don't move a debit balance in a way the
         // calculator can predict; skip rather than cry wolf.
         if (tx.transactionType == TransactionType.TRANSFER || tx.transactionType == TransactionType.CREDIT) return null
+        val gap = compare(tx) ?: return null
+        val holds = blockedMoney.holds(bank, last4, upTo = tx.dateTime)
+        if (holds.isEmpty()) return gap
+        val effect = replay(holds, bank, last4, until = tx).effectOnLast
+        return gap.copy(expected = gap.expected + effect).takeIf { it.delta.abs() > BalanceDiscrepancy.TOLERANCE }
+    }
 
+    /** Money the bank still has blocked on an account, as far as its messages and balances tell. */
+    suspend fun blockedNow(bankName: String, accountLast4: String, now: LocalDateTime = LocalDateTime.now()): List<BlockedMoney.Hold> {
+        val holds = blockedMoney.holds(bankName, accountLast4, upTo = now).filter { !it.ended }
+        if (holds.isEmpty()) return emptyList()
+        val since = transactionsOn(bankName, accountLast4, holds.first().placedAt, now)
+        return replay(holds, bankName, accountLast4, until = null).open.filter { hold ->
+            // The payment it was for came in, whether or not a balance has shown it yet.
+            since.none {
+                it.dateTime > hold.placedAt && it.currency == hold.funds.currency &&
+                    it.transactionType != TransactionType.INCOME && it.amount.compareTo(hold.funds.amount) == 0
+            }
+        }
+    }
+
+    /** Compares every balance the bank stated since the first hold, up to [until]'s or the newest. */
+    private suspend fun replay(
+        holds: List<BlockedMoney.Hold>, bankName: String, accountLast4: String, until: TransactionEntity?
+    ): BlockedMoney.Result {
+        val stated = transactionsOn(bankName, accountLast4, holds.first().placedAt, until?.dateTime ?: LocalDateTime.now())
+            .filter { it.balanceAfter != null && it.id != until?.id }
+            .sortedWith(compareBy({ it.dateTime }, { it.id }))
+        val gaps = (stated + listOfNotNull(until)).mapNotNull { tx ->
+            compare(tx)?.let { d -> d.since?.let { BlockedMoney.Gap(it, tx.dateTime, d.delta) } }
+        }
+        return BlockedMoney.replay(holds, gaps)
+    }
+
+    private suspend fun transactionsOn(bankName: String, accountLast4: String, from: LocalDateTime, to: LocalDateTime) =
+        transactionRepository.getTransactionsByAccountAndDateRange(bankName, accountLast4, from, to).first()
+
+    private suspend fun compare(tx: TransactionEntity): BalanceDiscrepancy? {
+        val reported = tx.balanceAfter ?: return null
+        val bank = tx.bankName ?: return null
+        val last4 = tx.accountNumber ?: return null
         val history = accountBalanceRepository.getBalanceHistoryForAccount(bank, last4) // newest first
         val own = history.firstOrNull { it.transactionId == tx.id }
         if (own?.isLiability == true) return null

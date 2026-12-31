@@ -276,6 +276,9 @@ fun MainScreen(
                     onNavigateToSettings = {
                         open(tab, Settings)
                     },
+                    onNavigateToAgent = {
+                        openRoot(AgentAccessSettings)
+                    },
                     onNavigateToTransactions = {
                         open(tab, Transactions())
                     },

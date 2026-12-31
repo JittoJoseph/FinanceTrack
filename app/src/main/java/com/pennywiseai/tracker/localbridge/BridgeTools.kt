@@ -278,11 +278,7 @@ class BridgeTools @Inject constructor(
                 refund == true -> BudgetImpactType.DEDUCT_SPENT
                 else -> old.budgetImpactType
             },
-            budgetCategory = when {
-                type != TransactionType.INCOME || refund == false -> null
-                refund == true -> old.budgetCategory ?: category
-                else -> old.budgetCategory
-            },
+            budgetCategory = BridgeToolLogic.refundCategory(old, type, refund, category, categoryGiven = "category" in args),
         )
         if (updated == old) throw Refused("Nothing to change.")
         saveEdit.save(old, updated)

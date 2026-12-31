@@ -157,6 +157,20 @@ class BridgeToolLogicTest {
         assertEquals("Amazon", row["alias"]!!.jsonPrimitive.content)
     }
 
+    @Test
+    fun `a new category moves the refund with it`() {
+        val income = TransactionType.INCOME
+        val refund = txn("Friend", "40", type = income).copy(budgetImpactType = BudgetImpactType.DEDUCT_SPENT, budgetCategory = "Food & Dining")
+        fun edited(old: TransactionEntity, refund: Boolean?, category: String?) =
+            BridgeToolLogic.refundCategory(old, income, refund, category ?: old.category, category != null)
+        assertEquals("Others", edited(refund, true, "Others"))
+        assertEquals("Others", edited(refund, null, "Others"))
+        assertEquals("one picked in the app stays", "Shopping", edited(refund.copy(budgetCategory = "Shopping"), null, null))
+        assertEquals("Food & Dining", edited(txn("Friend", "40", type = income), true, null))
+        assertEquals(null, edited(txn("Friend", "40", type = income), null, "Others"))
+        assertEquals(null, edited(refund, false, null))
+    }
+
     private fun ruleArgs(actionType: String = "SET", operator: String = "CONTAINS") = Json.parseToJsonElement(
         """{"name":"Rent","conditions":[{"field":"MERCHANT","operator":"$operator","value":"Landlord"}],
            "actions":[{"field":"CATEGORY","actionType":"$actionType","value":"Housing"}],"apply_to_past":true}"""

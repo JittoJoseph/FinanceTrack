@@ -142,6 +142,17 @@ object BridgeToolLogic {
         }
     }
 
+    /**
+     * The category an edited row's refund comes off. It's stored apart from the row's own
+     * category, so a new category has to move it too; one picked in the app stays otherwise.
+     */
+    fun refundCategory(old: TransactionEntity, type: TransactionType, refund: Boolean?, category: String, categoryGiven: Boolean): String? = when {
+        type != TransactionType.INCOME || refund == false -> null
+        refund != true && !old.isRefund() -> old.budgetCategory
+        categoryGiven -> category
+        else -> old.budgetCategory ?: category
+    }
+
     private fun TransactionEntity.isRefund() = budgetImpactType == BudgetImpactType.DEDUCT_SPENT
 
     private fun accountOf(t: TransactionEntity) = maskedAccount(t.bankName, t.accountNumber)

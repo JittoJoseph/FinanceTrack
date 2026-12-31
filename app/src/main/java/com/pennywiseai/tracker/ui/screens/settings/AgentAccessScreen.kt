@@ -1,6 +1,10 @@
 package com.pennywiseai.tracker.ui.screens.settings
 
-import androidx.activity.compose.LocalActivity
+import android.Manifest
+import android.content.pm.PackageManager
+import android.os.Build
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.SizeTransform
 import androidx.compose.animation.animateColorAsState
@@ -54,7 +58,6 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -69,7 +72,6 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalHapticFeedback
-import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.LiveRegionMode
@@ -79,10 +81,10 @@ import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.core.content.ContextCompat
 import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
-import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.ViewModel
-import androidx.lifecycle.compose.LifecycleEventEffect
+import androidx.lifecycle.compose.LifecycleStartEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.pennywiseai.tracker.R
 import com.pennywiseai.tracker.localbridge.AgentAccess
@@ -105,10 +107,7 @@ import java.util.Date
 import javax.inject.Inject
 
 @HiltViewModel
-class AgentAccessViewModel @Inject constructor(val access: AgentAccess) : ViewModel() {
-    // The page was left; a rotation doesn't come through here.
-    override fun onCleared() = access.close()
-}
+class AgentAccessViewModel @Inject constructor(val access: AgentAccess) : ViewModel()
 
 // Motion values from beUI's agent components (https://beui.dev, MIT), as Compose springs of mass 1.
 private val EaseOut = CubicBezierEasing(0.16f, 1f, 0.3f, 1f)
@@ -122,17 +121,19 @@ private enum class Phase { IDLE, WAITING, ASKING, CONNECTED }
 fun AgentAccessScreen(onNavigateBack: () -> Unit, viewModel: AgentAccessViewModel = hiltViewModel()) {
     val access = viewModel.access
     val state by access.state.collectAsStateWithLifecycle()
-    val activity = LocalActivity.current
-    val view = LocalView.current
+    val context = LocalContext.current
     var wrongNumber by remember { mutableStateOf(false) }
 
-    // Leaving the app ends the session too, not only leaving the page.
-    LifecycleEventEffect(Lifecycle.Event.ON_STOP) {
-        if (activity?.isChangingConfigurations != true) access.close()
+    LifecycleStartEffect(access) {
+        access.setPageShown(true)
+        onStopOrDispose { access.setPageShown(false) }
     }
-    DisposableEffect(state.listening) {
-        view.keepScreenOn = state.listening
-        onDispose { view.keepScreenOn = false }
+    // The Stop button and requests come as notifications. A no still starts the session.
+    val askNotifications = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { access.open() }
+    val start = {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
+            ContextCompat.checkSelfPermission(context, Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED
+        ) askNotifications.launch(Manifest.permission.POST_NOTIFICATIONS) else access.open()
     }
     LaunchedEffect(state.asking?.id) { if (state.asking != null) wrongNumber = false }
 
@@ -157,7 +158,7 @@ fun AgentAccessScreen(onNavigateBack: () -> Unit, viewModel: AgentAccessViewMode
             verticalArrangement = Arrangement.spacedBy(Spacing.sm)
         ) {
             item(key = "hero") {
-                Hero(phase, state, wrongNumber, access) { number ->
+                Hero(phase, state, wrongNumber, onStart = start, onStop = access::close) { number ->
                     val let = access.answer(number)
                     wrongNumber = number != null && !let
                 }
@@ -212,8 +213,15 @@ fun AgentAccessScreen(onNavigateBack: () -> Unit, viewModel: AgentAccessViewMode
 // --- The session card --------------------------------------------------------------------------
 
 @Composable
-private fun Hero(phase: Phase, state: AgentAccess.State, wrongNumber: Boolean, access: AgentAccess, onAnswer: (Int?) -> Unit) {
-    val working = state.events.firstOrNull { it.status == AgentEvent.Status.RUNNING }
+private fun Hero(
+    phase: Phase,
+    state: AgentAccess.State,
+    wrongNumber: Boolean,
+    onStart: () -> Unit,
+    onStop: () -> Unit,
+    onAnswer: (Int?) -> Unit
+) {
+    val working = state.working
     val orbSize by animateDpAsState(
         if (phase == Phase.CONNECTED || phase == Phase.ASKING) Dimensions.Icon.extraLarge else Dimensions.Icon.extraLarge * 1.5f,
         layoutSpring(), label = "orbSize"
@@ -251,10 +259,17 @@ private fun Hero(phase: Phase, state: AgentAccess.State, wrongNumber: Boolean, a
                     verticalArrangement = Arrangement.spacedBy(Spacing.sm)
                 ) {
                     when (shown) {
-                        Phase.IDLE -> Idle(state.failed, access::open)
+                        Phase.IDLE -> Idle(state.failed, onStart)
                         Phase.WAITING -> Waiting(state.address, wrongNumber)
                         Phase.ASKING -> state.asking?.let { Asking(it, onAnswer) }
-                        Phase.CONNECTED -> state.client?.let { Connected(it, working, state.events, access::disconnect) }
+                        Phase.CONNECTED -> state.client?.let { Connected(it, working, state.events) }
+                    }
+                    if (shown == Phase.WAITING || shown == Phase.CONNECTED) {
+                        FilledTonalButton(
+                            onClick = onStop,
+                            shapes = ButtonDefaults.shapes(),
+                            modifier = Modifier.fillMaxWidth().padding(top = Spacing.sm)
+                        ) { Text(stringResource(R.string.agent_stop_session)) }
                     }
                 }
             }
@@ -301,6 +316,7 @@ private fun Waiting(address: String?, wrongNumber: Boolean) {
         }
     }
     Note(stringResource(R.string.agent_waiting_network), align = TextAlign.Center)
+    Note(stringResource(R.string.agent_waiting_leave), align = TextAlign.Center)
 }
 
 @Composable
@@ -329,7 +345,7 @@ private fun Asking(request: AgentPairing.Request, onAnswer: (Int?) -> Unit) {
 }
 
 @Composable
-private fun Connected(client: AgentPairing.Request, working: AgentEvent?, events: List<AgentEvent>, onDisconnect: () -> Unit) {
+private fun Connected(client: AgentPairing.Request, working: AgentEvent?, events: List<AgentEvent>) {
     Heading(client.name)
     // The status rolls up as the agent moves on.
     AnimatedContent(
@@ -355,7 +371,6 @@ private fun Connected(client: AgentPairing.Request, working: AgentEvent?, events
             align = TextAlign.Center
         )
     }
-    TextButton(onClick = onDisconnect, shapes = ButtonDefaults.shapes()) { Text(stringResource(R.string.agent_disconnect)) }
 }
 
 // --- The feed ------------------------------------------------------------------------------------

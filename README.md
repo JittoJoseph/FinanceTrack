@@ -27,10 +27,11 @@ Every push to `main` with a new `versionName` publishes a signed release.
 
 ## AI agents
 
-Settings → Data Management → AI agent starts a live session with an agent on your computer,
+AI agent, in the menu on Home and in Settings, starts a live session with an agent on your computer,
 such as Claude Code. Tell it to connect to the address shown, then tap the number it gives
 you. It can search, add and edit transactions and import statements, as far as you allow,
-and you watch each step on the phone. Leaving the page ends its access.
+and you watch each step on the phone. The session keeps running while you use the app or
+leave it, until you tap Stop on the page or in its notification.
 
 No cloud server: phone and computer must be on the same network. The connection isn't
 encrypted, so use it on networks you trust; what the agent reads goes to its provider.

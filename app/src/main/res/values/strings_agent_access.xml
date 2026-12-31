@@ -5,7 +5,7 @@
     <string name="agent_access_subtitle">Let an AI agent on your computer use the app</string>
 
     <string name="agent_idle_title">Work with your AI agent</string>
-    <string name="agent_idle_body">Ask an agent on your computer, like Claude Code, to add, find or fix things here. It only has access while this page is open.</string>
+    <string name="agent_idle_body">Ask an agent on your computer, like Claude Code, to add, find or fix things here. The session keeps running in the background until you stop it.</string>
     <string name="agent_start">Start session</string>
     <string name="agent_failed">Couldn\'t start. Try again.</string>
 
@@ -22,7 +22,15 @@
     <string name="agent_ask_wrong">That wasn\'t the number, so it wasn\'t let in.</string>
 
     <string name="agent_connected_ready">Connected</string>
-    <string name="agent_disconnect">Disconnect</string>
+    <string name="agent_stop">Stop</string>
+    <string name="agent_stop_session">Stop session</string>
+    <string name="agent_waiting_leave">You can leave this page. You\'ll be told when it asks to connect.</string>
+
+    <string name="agent_notification_connected">%s is connected</string>
+    <string name="agent_notification_ready">Ready. Tap to see what it does.</string>
+    <string name="agent_notification_ask">Open the app and tap the number it shows you.</string>
+    <string name="agent_channel_session">AI agent session</string>
+    <string name="agent_channel_request">AI agent asking to connect</string>
     <string name="agent_empty">What it does shows up here as it happens.</string>
     <plurals name="agent_changes">
         <item quantity="one">%d change</item>

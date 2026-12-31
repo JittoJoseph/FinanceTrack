@@ -50,6 +50,7 @@ class MainActivity : FragmentActivity() {
         const val EXTRA_OPEN_REVIEW = "com.pennywiseai.tracker.OPEN_REVIEW"
         const val EXTRA_REVIEW_WEEK_START = "com.pennywiseai.tracker.REVIEW_WEEK_START"
         private const val KEY_LAUNCH_PENDING = "launch_request_pending"
+        const val EXTRA_OPEN_AGENT = "com.pennywiseai.tracker.OPEN_AGENT"
         const val EXTRA_OPEN_BUDGETS = "com.pennywiseai.tracker.OPEN_BUDGETS"
         const val EXTRA_CREATE_GOAL = "com.pennywiseai.tracker.CREATE_GOAL"
 
@@ -181,6 +182,8 @@ class MainActivity : FragmentActivity() {
         val goalId = intent.getLongExtra(EXTRA_OPEN_GOAL_ID, -1L)
         widgetDestination = when {
             goalId > 0 -> com.pennywiseai.tracker.navigation.GoalDetail(goalId)
+            intent.getBooleanExtra(EXTRA_OPEN_AGENT, false) ->
+                com.pennywiseai.tracker.navigation.AgentAccessSettings
             intent.getBooleanExtra(EXTRA_OPEN_UNRECOGNIZED, false) ->
                 com.pennywiseai.tracker.navigation.UnrecognizedSms
             intent.hasExtra(EXTRA_OPEN_REVIEW) ->

@@ -41,6 +41,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.navigation3.runtime.NavKey
 import com.pennywiseai.tracker.R
 import com.pennywiseai.tracker.core.Constants
+import com.pennywiseai.tracker.navigation.AgentAccessSettings
 import com.pennywiseai.tracker.navigation.Appearance
 import com.pennywiseai.tracker.navigation.Faq
 import com.pennywiseai.tracker.navigation.SettingsPage
@@ -104,6 +105,18 @@ fun SettingsScreen(
         modifier = modifier,
     ) {
         fun open(section: SettingsSection) = onNavigate(SettingsPage(section))
+
+        SettingsGroup {
+            SettingsNavItem(
+                icon = Icons.Default.AutoAwesome,
+                iconBgColor = indigo_light,
+                iconTint = indigo_dark,
+                title = stringResource(R.string.agent_access_title),
+                subtitle = stringResource(R.string.agent_access_subtitle),
+                onClick = { onNavigate(AgentAccessSettings) },
+                position = ListItemPosition.Single
+            )
+        }
 
         SectionHeaderV2(title = stringResource(R.string.settings_hub_money))
         SettingsGroup {

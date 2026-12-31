@@ -156,6 +156,7 @@ fun HomeScreen(
     coverStyle: CoverStyle = CoverStyle.AURORA,
     blurEffects: Boolean = false,
     onNavigateToSettings: () -> Unit = {},
+    onNavigateToAgent: () -> Unit = {},
     onNavigateToTransactions: () -> Unit = {},
     onNavigateToTransactionsWithSearch: () -> Unit = {},
     onNavigateToSubscriptions: () -> Unit = {},
@@ -1086,6 +1087,17 @@ fun HomeScreen(
                     onClick = {
                         showMenuSheet = false
                         onNavigateToSettings()
+                    }
+                )
+
+                // AI agent (Middle)
+                MenuListItem(
+                    headline = stringResource(R.string.agent_access_title),
+                    icon = { Icon(Icons.Default.AutoAwesome, contentDescription = null) },
+                    position = ListItemPosition.Middle,
+                    onClick = {
+                        showMenuSheet = false
+                        onNavigateToAgent()
                     }
                 )
 

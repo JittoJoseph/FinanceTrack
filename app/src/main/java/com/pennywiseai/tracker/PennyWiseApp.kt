@@ -5,9 +5,15 @@ import android.content.pm.PackageManager
 import androidx.compose.foundation.background
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.isImeVisible
+import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.padding
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.input.pointer.pointerInput
@@ -29,6 +35,7 @@ import androidx.navigation3.runtime.rememberNavBackStack
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.lifecycle.compose.LifecycleResumeEffect
+import com.pennywiseai.tracker.navigation.AgentAccessSettings
 import com.pennywiseai.tracker.navigation.AppLock
 import com.pennywiseai.tracker.navigation.Home
 import com.pennywiseai.tracker.navigation.OnBoarding
@@ -36,10 +43,15 @@ import com.pennywiseai.tracker.navigation.PennyWiseNavHost
 import com.pennywiseai.tracker.navigation.navigate
 import com.pennywiseai.tracker.ui.theme.PennyWiseTheme
 import com.pennywiseai.tracker.ui.ShakeToHideAmounts
+import com.pennywiseai.tracker.ui.components.AgentPill
+import com.pennywiseai.tracker.ui.screens.settings.AgentAccessViewModel
+import com.pennywiseai.tracker.ui.theme.Dimensions
+import com.pennywiseai.tracker.ui.theme.Spacing
 import com.pennywiseai.tracker.ui.viewmodel.AppLockViewModel
 import com.pennywiseai.tracker.ui.viewmodel.ThemeViewModel
 import com.pennywiseai.tracker.widget.WidgetRefresher
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun PennyWiseApp(
     themeViewModel: ThemeViewModel? = null,
@@ -232,6 +244,19 @@ fun PennyWiseApp(
                 // Out of the accessibility tree too, or TalkBack reads what the cover hides.
                 modifier = if (covered) Modifier.clearAndSetSemantics { } else Modifier,
                 onEditComplete = onEditComplete ?: {}
+            )
+            val agent by hiltViewModel<AgentAccessViewModel>(viewModelStoreOwner = owner, key = null)
+                .access.state.collectAsStateWithLifecycle()
+            AgentPill(
+                state = agent,
+                visible = !covered && !WindowInsets.isImeVisible &&
+                    currentRoute != AgentAccessSettings && !onLockScreen && currentRoute != OnBoarding,
+                onClick = { backStack.navigate(AgentAccessSettings) },
+                modifier = Modifier
+                    .align(Alignment.BottomEnd)
+                    .navigationBarsPadding()
+                    // Clear of the page's own button in that corner.
+                    .padding(end = Dimensions.Padding.fab, bottom = Dimensions.Padding.fab + Dimensions.Component.minTouchTarget + Spacing.lg)
             )
             if (covered) {
                 Box(

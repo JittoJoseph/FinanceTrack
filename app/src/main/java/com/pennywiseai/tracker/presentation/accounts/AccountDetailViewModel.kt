@@ -12,7 +12,9 @@ import com.pennywiseai.tracker.data.database.entity.TransactionEntity
 import com.pennywiseai.tracker.data.preferences.UserPreferencesRepository
 import com.pennywiseai.tracker.data.repository.AccountBalanceRepository
 import com.pennywiseai.tracker.data.repository.TransactionRepository
+import com.pennywiseai.tracker.domain.usecase.DetectBalanceDiscrepancyUseCase
 import com.pennywiseai.tracker.ui.components.BalancePoint
+import com.pennywiseai.tracker.utils.BlockedMoney
 import com.pennywiseai.tracker.utils.CurrencyFormatter
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.ExperimentalCoroutinesApi
@@ -30,7 +32,8 @@ class AccountDetailViewModel @Inject constructor(
     private val transactionRepository: TransactionRepository,
     private val accountBalanceRepository: AccountBalanceRepository,
     private val currencyConversionService: CurrencyConversionService,
-    private val userPreferencesRepository: UserPreferencesRepository
+    private val userPreferencesRepository: UserPreferencesRepository,
+    private val detectBalanceDiscrepancy: DetectBalanceDiscrepancyUseCase
 ) : ViewModel() {
     
     private val bankName: String = savedStateHandle.get<String>("bankName") ?: ""
@@ -146,6 +149,9 @@ class AccountDetailViewModel @Inject constructor(
                     _uiState.update { state ->
                         state.copy(currentBalance = latestBalance)
                     }
+                    val blocked = if (latestBalance == null || latestBalance.isLiability) emptyList()
+                    else runCatching { detectBalanceDiscrepancy.blockedNow(bankName, accountLast4) }.getOrDefault(emptyList())
+                    _uiState.update { it.copy(blocked = blocked) }
                 }
         }
         
@@ -283,7 +289,9 @@ data class AccountDetailUiState(
     val hasMultipleCurrencies: Boolean = false,
     val isLoading: Boolean = true,
     val billedOutstanding: BigDecimal? = null,
-    val unbilledOutstanding: BigDecimal? = null
+    val unbilledOutstanding: BigDecimal? = null,
+    /** Money the bank set aside for a later payment. */
+    val blocked: List<BlockedMoney.Hold> = emptyList()
 )
 
 enum class DateRange(@StringRes val labelRes: Int) {
