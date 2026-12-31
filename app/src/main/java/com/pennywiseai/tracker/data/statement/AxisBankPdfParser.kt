@@ -13,7 +13,7 @@ internal const val AXIS_PDF_SENDER = "Axis PDF"
 
 /**
  * Axis Bank savings-account statement ("Statement of Axis Account No: … for the
- * period", the PDF net banking and the mobile app send).
+ * period" or "… Account Number … (… to …)", the PDF net banking and the mobile app send).
  *
  * Each row comes out of the PDF as loose lines: a line starting with the date
  * (dd-MM-yyyy), the particulars wrapped over a few more lines, and a last line
@@ -50,7 +50,8 @@ class AxisBankPdfParser : PdfStatementParser {
             while (end == null && j + 1 < lines.size && j - i < MAX_ROW_LINES) {
                 j++
                 val line = lines[j]
-                if (ROW_START.matches(line)) break
+                // An interest row's period ("… 19-08-2026 to" / "30-09-2026  49.00 …") wraps onto a date.
+                if (ROW_START.matches(line) && !parts.last().endsWith(" to")) break
                 parts += line
                 end = ROW_END.find(line)
             }
@@ -146,7 +147,7 @@ class AxisBankPdfParser : PdfStatementParser {
         val ROW_DATE: DateTimeFormatter = DateTimeFormatter.ofPattern("dd-MM-yyyy")
         val DATE_FORMAT: DateTimeFormatter = DateTimeFormatter.ofPattern("dd-MM-yyyy")
         const val AMOUNT = """[\d,]+\.\d{2}"""
-        val HEADER = Regex("""Statement of Axis Account No\s*:\s*(\d{6,20})""", RegexOption.IGNORE_CASE)
+        val HEADER = Regex("""Statement of Axis Account (?:No|Number)\b\s*:?\s*(\d{6,20})""", RegexOption.IGNORE_CASE)
         val OPENING = Regex("""^OPENING BALANCE\s+($AMOUNT)$""", RegexOption.IGNORE_CASE)
         // Group 2: the particulars on the date line, "" when the line is the date alone.
         val ROW_START = Regex("""^(\d{2}-\d{2}-\d{4})(?:\s+(.*))?$""")
@@ -159,8 +160,8 @@ class AxisBankPdfParser : PdfStatementParser {
         val IMPS = Regex("""IMPS/(?:P2[AM]/)?(\d{6,})/([^/]*)""")
         val REVERSAL = Regex("""^PUR-REV/""")
         // POS/<merchant>/<city>/ddMMyy/HH:mm/<ref> and ECOM PUR/<merchant>/…; the
-        // reference may wrap, leaving a space inside it.
-        val CARD = Regex("""^(?:POS|ECOM PUR)/([^/]*)/.*?/\d{2}:\d{2}/([\d ]+)$""")
+        // time or the reference may wrap, leaving a space inside it.
+        val CARD = Regex("""^(?:POS|ECOM PUR)/([^/]*)/.*?/\d{2}: ?\d{2}/([\d ]+)$""")
         val REFUND = Regex("""MERCH Refund/[^/]*/([^/]+)""", RegexOption.IGNORE_CASE)
         val CREDIT_HINTS = listOf("REFUND", "PUR-REV", "INT.PD", "CASH DEP")
     }

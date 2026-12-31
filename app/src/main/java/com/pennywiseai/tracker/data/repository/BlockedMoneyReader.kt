@@ -39,8 +39,8 @@ class BlockedMoneyReader @Inject constructor(
         context.contentResolver.query(
             Telephony.Sms.Inbox.CONTENT_URI,
             arrayOf(Telephony.Sms.ADDRESS, Telephony.Sms.BODY, Telephony.Sms.DATE),
-            "${Telephony.Sms.DATE} >= ? AND (${Telephony.Sms.BODY} LIKE ? OR ${Telephony.Sms.BODY} LIKE ?)",
-            arrayOf(from.toString(), "%blocked%", "%mandate%"),
+            "${Telephony.Sms.DATE} >= ? AND (${Telephony.Sms.BODY} LIKE ? OR ${Telephony.Sms.BODY} LIKE ? OR ${Telephony.Sms.BODY} LIKE ?)",
+            arrayOf(from.toString(), "%blocked%", "%mandate%", "%unbl%"),
             "${Telephony.Sms.DATE} ASC"
         )?.use { cursor ->
             while (cursor.moveToNext()) {

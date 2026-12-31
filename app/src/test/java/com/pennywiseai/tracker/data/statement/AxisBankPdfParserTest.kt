@@ -123,4 +123,32 @@ class AxisBankPdfParserTest {
     fun `the closing row is the last one`() {
         assertEquals(BigDecimal("44153.00"), StatementBalanceCheck.closingRow(rows)?.balance)
     }
+
+    @Test
+    fun `reads the statement headed Account Number, interest period wrapped at a date`() {
+        val other = """
+            STATEMENT OF AXIS ACCOUNT NUMBER 911010012345678 (30-09-2026 TO 31-12-2026)
+            Tran Date Chq No Particulars Debit Credit Balance Init.Br
+            OPENING BALANCE            1000.00
+            30-09-2026
+            UPI/P2M/600000000009/SAMPLE STORE
+            /UPI/SAMPLE BANK                100.00             900.00 123
+            01-10-2026
+            SB:911010012345678:Int.Pd:19-08-2026 to
+            30-09-2026                 49.00             949.00 123
+            05-10-2026
+            POS/SAMPLE
+            HYPERMARKET/SAMPLE CITY/051026/13:
+            01/600000000010                 9.00             940.00 123
+        """.trimIndent()
+        assertTrue(parser.canHandle(other))
+        val (paid, interest, card) = parser.parse(other)
+        assertEquals("SAMPLE HYPERMARKET", card.merchant)
+        assertEquals("600000000010", card.reference)
+        assertEquals("SAMPLE STORE", paid.merchant)
+        assertEquals("5678", paid.accountLast4)
+        assertEquals("Interest", interest.merchant)
+        assertEquals(TransactionType.INCOME, interest.type)
+        assertEquals(BigDecimal("949.00"), interest.balance)
+    }
 }

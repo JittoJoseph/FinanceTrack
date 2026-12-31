@@ -23,8 +23,8 @@ android {
         applicationId = "dev.jitto.financetrack"
         minSdk = 26
         targetSdk = 36
-        versionCode = 122
-        versionName = "2.28.0"
+        versionCode = 123
+        versionName = "2.28.1"
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         

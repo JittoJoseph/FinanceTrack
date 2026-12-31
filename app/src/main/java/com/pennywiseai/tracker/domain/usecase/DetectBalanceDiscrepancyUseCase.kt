@@ -30,7 +30,7 @@ class DetectBalanceDiscrepancyUseCase @Inject constructor(
         // Transfers/credit-card legs don't move a debit balance in a way the
         // calculator can predict; skip rather than cry wolf.
         if (tx.transactionType == TransactionType.TRANSFER || tx.transactionType == TransactionType.CREDIT) return null
-        val gap = compare(tx) ?: return null
+        val gap = compare(tx)?.takeIf { it.delta.abs() > BalanceDiscrepancy.TOLERANCE } ?: return null
         val holds = blockedMoney.holds(bank, last4, upTo = tx.dateTime)
         if (holds.isEmpty()) return gap
         val effect = replay(holds, bank, last4, until = tx).effectOnLast
@@ -67,6 +67,7 @@ class DetectBalanceDiscrepancyUseCase @Inject constructor(
     private suspend fun transactionsOn(bankName: String, accountLast4: String, from: LocalDateTime, to: LocalDateTime) =
         transactionRepository.getTransactionsByAccountAndDateRange(bankName, accountLast4, from, to).first()
 
+    /** The stated balance against the one before it, a match included; null when it can't be compared. */
     private suspend fun compare(tx: TransactionEntity): BalanceDiscrepancy? {
         val reported = tx.balanceAfter ?: return null
         val bank = tx.bankName ?: return null
@@ -106,7 +107,7 @@ class DetectBalanceDiscrepancyUseCase @Inject constructor(
             }
             .distinct()
             .map { BalanceDiscrepancy.effectOn(it, last4) }
-        return BalanceDiscrepancy.compute(previous.balance, effects, reported, tx.currency, since = previous.timestamp)
+        return BalanceDiscrepancy(previous.balance + effects.sumOf { it }, reported, tx.currency, since = previous.timestamp)
     }
 
     /** A balance the bank stated or the user set, as opposed to one derived from a transaction. */

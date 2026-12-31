@@ -50,6 +50,16 @@ class BlockedMoneyTest {
     }
 
     @Test
+    fun `blocked and let go between two balances isn't blocked any more`() {
+        // Like a refused share application, with an older hold coming back in the same stretch.
+        val gaps = listOf(gap(1, 3, "-5000"), gap(3, 9, "5900"))
+        val result = BlockedMoney.replay(listOf(hold("5000", 2), hold("4800", 5)), gaps)
+        assertEffect("5000", result)
+        assertEquals(emptyList<BlockedMoney.Hold>(), result.open)
+        assertEquals(emptyList<BlockedMoney.Hold>(), BlockedMoney.replay(listOf(hold("4800", 5)), listOf(gap(3, 9, "0"))).open)
+    }
+
+    @Test
     fun `two holds let go together`() {
         val result = BlockedMoney.replay(listOf(hold("5000", 2), hold("700", 3)), listOf(gap(4, 6, "5700")))
         assertEffect("5700", result)

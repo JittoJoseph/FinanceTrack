@@ -336,6 +336,10 @@ Not you? SMS BLOCK 6018 to 919951860002""",
         Assertions.assertEquals("abc0123456789@sampleupi", hold.umn)
         Assertions.assertTrue(hold.isEndedBy("UPI mandate abc0123456789@sampleupi has been revoked - Axis Bank"))
         Assertions.assertFalse(hold.isEndedBy("UPI mandate other@sampleupi has been revoked - Axis Bank"))
+        val registrar = "Informed your Bnk. to unblk Rs. 2500.00 for SAMPLE IPO applno TEST0000 due to non-allotment."
+        Assertions.assertTrue(hold.isEndedBy(registrar))
+        Assertions.assertFalse(hold.isEndedBy(registrar.replace("2500", "2600")))
+        Assertions.assertFalse(hold.isEndedBy(registrar.replace("SAMPLE", "OTHER")))
         Assertions.assertNull(AxisBankParser().parseFundsHold("Your Axis Bank Card no. XX1234 has been blocked."))
     }
 
